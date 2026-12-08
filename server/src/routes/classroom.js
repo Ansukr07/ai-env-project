@@ -1,0 +1,12 @@
+import { Router } from "express";
+import { asyncHandler } from "../middleware/asyncHandler.js";
+import { listClassroomPosts } from "../services/classroomRepository.js";
+
+const router = Router();
+
+router.get("/", asyncHandler(async (_req, res) => {
+  const posts = (await listClassroomPosts()).map(({ questions, ...post }) => ({ ...post, questionCount: questions?.length || 0 }));
+  res.set("Cache-Control", "no-store").json({ posts });
+}));
+
+export default router;

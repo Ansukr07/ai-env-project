@@ -1,0 +1,11 @@
+node_modules/
+.pnpm-store/
+server/node_modules/
+dist/
+generator/.venv/
+generator/**/__pycache__/
+.env
+.env.*
+!.env.compose.example
+server/.env
+generator/.env

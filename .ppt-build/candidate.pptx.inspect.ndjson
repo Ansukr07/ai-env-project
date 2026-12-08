@@ -1,0 +1,126 @@
+{"kind":"deck","id":"pr/qix7rf","name":"Deck"}
+{"kind":"layout","layoutId":"a5590082-6478-4534-8340-ed1a2b3f9e8e","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"020fa83c-d982-47e5-b840-a74e7e27e32a","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/13ht4a","slide":1,"title":"Generative AI-Based Adaptive","textShapes":4}
+{"kind":"textbox","id":"sh/3it0jaxg","slide":1,"text":"Generative AI-Based Adaptive\nEnvironmental Awareness Assessment\nfor College Campuses","textPreview":"Generative AI-Based Adaptive | Environmental Awareness Assessment | for College Campuses","textChars":84,"textLines":3,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/oj21cfy1","slide":1,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/pkbilkfm","slide":1,"text":"Project proposal","textPreview":"Project proposal","textChars":16,"textLines":1,"bbox":[68,430,1040,45]}
+{"kind":"textbox","id":"sh/et0j65gz","slide":1,"text":"Personalized assessment grounded in approved campus guidance","textPreview":"Personalized assessment grounded in approved campus guidance","textChars":60,"textLines":1,"bbox":[68,490,1040,100]}
+{"kind":"notes","id":"nt/13ht4a","slide":1,"text":"\nProject source: campus-environmental-awareness-prd.md, Draft 1.0, 2 October 2026. Targets are proposed pilot acceptance criteria, not measured results."}
+{"kind":"slide","id":"sl/ii34hg","slide":2,"title":"Introduction","textShapes":7}
+{"kind":"textbox","id":"sh/yhsbep87","slide":2,"text":"Introduction","textPreview":"Introduction","textChars":12,"textLines":1,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/lkjap4ri","slide":2,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/kjatgzqd","slide":2,"text":"A short assessment that identifies what each student needs to learn","textPreview":"A short assessment that identifies what each student needs to learn","textChars":67,"textLines":1,"bbox":[64,159,1100,90]}
+{"kind":"textbox","id":"sh/behsju9g","slide":2,"text":"15","textPreview":"15","textChars":2,"textLines":1,"bbox":[64,288,200,120]}
+{"kind":"textbox","id":"sh/ad8rap8v","slide":2,"text":"baseline questions","textPreview":"baseline questions","textChars":18,"textLines":1,"bbox":[64,411,320,50]}
+{"kind":"textbox","id":"sh/xgjal4rm","slide":2,"text":"3 items in each of 5 topics","textPreview":"3 items in each of 5 topics","textChars":27,"textLines":1,"bbox":[64,470,330,90]}
+{"kind":"textbox","id":"sh/valsve90","slide":2,"text":"Student output: category profile, explanations and campus learning resources","textPreview":"Student output: category profile, explanations and campus learning resources","textChars":76,"textLines":1,"bbox":[64,576,1110,65]}
+{"kind":"chart","id":"ch/kvitg7yp","slide":2,"name":"","chartType":"bar","bbox":[440,264,735,285]}
+{"kind":"notes","id":"nt/ii34hg","slide":2,"text":"\nProject source: campus-environmental-awareness-prd.md, Draft 1.0, 2 October 2026. Targets are proposed pilot acceptance criteria, not measured results."}
+{"kind":"slide","id":"sl/cp0ymi","slide":3,"title":"Problem Identification","textShapes":10}
+{"kind":"textbox","id":"sh/wn654bud","slide":3,"text":"Problem Identification","textPreview":"Problem Identification","textChars":22,"textLines":1,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/bmx4bqts","slide":3,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/alon2lcn","slide":3,"text":"Problem statement","textPreview":"Problem statement","textChars":17,"textLines":1,"bbox":[64,165,1050,45]}
+{"kind":"textbox","id":"sh/9kfm9gb2","slide":3,"text":"College campuses lack a reliable way to identify each student’s environmental awareness gaps and provide learning matched to local campus practices.","textPreview":"College campuses lack a reliable way to identify each student’s environmental awareness gaps and provide learning matched to local campus...","textChars":148,"textLines":1,"bbox":[64,226,1135,190]}
+{"kind":"textbox","id":"sh/oz650buh","slide":3,"text":"Static questions","textPreview":"Static questions","textChars":16,"textLines":1,"bbox":[64,470,350,50]}
+{"kind":"textbox","id":"sh/nyx476tw","slide":3,"text":"Same sequence for everyone","textPreview":"Same sequence for everyone","textChars":26,"textLines":1,"bbox":[64,528,350,85]}
+{"kind":"textbox","id":"sh/mxony1cb","slide":3,"text":"One total score","textPreview":"One total score","textChars":15,"textLines":1,"bbox":[455,470,350,50]}
+{"kind":"textbox","id":"sh/tgj6l0b6","slide":3,"text":"Category gaps stay hidden","textPreview":"Category gaps stay hidden","textChars":25,"textLines":1,"bbox":[455,528,350,85]}
+{"kind":"textbox","id":"sh/8fa5cvul","slide":3,"text":"Generic guidance","textPreview":"Generic guidance","textChars":16,"textLines":1,"bbox":[846,470,350,50]}
+{"kind":"textbox","id":"sh/290rmtwb","slide":3,"text":"Local rules may differ","textPreview":"Local rules may differ","textChars":22,"textLines":1,"bbox":[846,528,350,85]}
+{"kind":"notes","id":"nt/cp0ymi","slide":3,"text":"\nProject source: campus-environmental-awareness-prd.md, Draft 1.0, 2 October 2026. Targets are proposed pilot acceptance criteria, not measured results."}
+{"kind":"slide","id":"sl/9uuasw","slide":4,"title":"Background / Need for the Project","textShapes":7}
+{"kind":"textbox","id":"sh/oral8z6t","slide":4,"text":"Background / Need for the Project","textPreview":"Background / Need for the Project","textChars":33,"textLines":1,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/nq14zu58","slide":4,"text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/2ps369on","slide":4,"text":"The same overall score can hide very different learning needs","textPreview":"The same overall score can hide very different learning needs","textChars":61,"textLines":1,"bbox":[64,148,1120,70]}
+{"kind":"textbox","id":"sh/cvalcj6p","slide":4,"text":"60%","textPreview":"60%","textChars":3,"textLines":1,"bbox":[880,258,270,95]}
+{"kind":"textbox","id":"sh/bu143e54","slide":4,"text":"overall score","textPreview":"overall score","textChars":13,"textLines":1,"bbox":[880,363,270,50]}
+{"kind":"textbox","id":"sh/ats3a9oj","slide":4,"text":"Targeted support should prioritize waste and e-waste concepts.","textPreview":"Targeted support should prioritize waste and e-waste concepts.","textChars":62,"textLines":1,"bbox":[880,433,290,150]}
+{"kind":"textbox","id":"sh/lk3m9onm","slide":4,"text":"Illustrative example only. Category scores are percentages.","textPreview":"Illustrative example only. Category scores are percentages.","textChars":59,"textLines":1,"bbox":[64,631,1090,40]}
+{"kind":"chart","id":"ch/d4zml0rq","slide":4,"name":"","chartType":"bar","bbox":[60,249,760,350]}
+{"kind":"notes","id":"nt/9uuasw","slide":4,"text":"Illustrative category scores show why an overall score can hide gaps. These figures do not describe an actual campus or participant.\nProject source: campus-environmental-awareness-prd.md, Draft 1.0, 2 October 2026. Targets are proposed pilot acceptance criteria, not measured results."}
+{"kind":"slide","id":"sl/fwn3m6","slide":5,"title":"Existing System","textShapes":11}
+{"kind":"textbox","id":"sh/ru18jihg","slide":5,"text":"Existing System","textPreview":"Existing System","textChars":15,"textLines":1,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/svapsni1","slide":5,"text":"05","textPreview":"05","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/twjqlszm","slide":5,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[64,174,90,90]}
+{"kind":"textbox","id":"sh/i587mt0j","slide":5,"text":"Awareness campaigns","textPreview":"Awareness campaigns","textChars":19,"textLines":1,"bbox":[172,177,980,45]}
+{"kind":"textbox","id":"sh/j6h8fy14","slide":5,"text":"Posters, workshops and orientation sessions communicate general guidance.","textPreview":"Posters, workshops and orientation sessions communicate general guidance.","textChars":73,"textLines":1,"bbox":[172,225,990,66]}
+{"kind":"textbox","id":"sh/k7qpo3ip","slide":5,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[64,324,90,90]}
+{"kind":"textbox","id":"sh/5szqh8ja","slide":5,"text":"Fixed quizzes","textPreview":"Fixed quizzes","textChars":13,"textLines":1,"bbox":[172,327,980,45]}
+{"kind":"textbox","id":"sh/21s7yx03","slide":5,"text":"Students answer the same items and usually receive a total score.","textPreview":"Students answer the same items and usually receive a total score.","textChars":65,"textLines":1,"bbox":[172,375,990,66]}
+{"kind":"textbox","id":"sh/32l8r2ho","slide":5,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[64,474,90,90]}
+{"kind":"textbox","id":"sh/b29czat8","slide":5,"text":"Manual follow-up","textPreview":"Manual follow-up","textChars":16,"textLines":1,"bbox":[172,477,980,45]}
+{"kind":"textbox","id":"sh/q10bq5sn","slide":5,"text":"Staff review feedback and choose the next campaign topic.","textPreview":"Staff review feedback and choose the next campaign topic.","textChars":57,"textLines":1,"bbox":[172,525,990,66]}
+{"kind":"notes","id":"nt/fwn3m6","slide":5,"text":"Conceptual baseline from the project brief. Validate actual campus practices during discovery. This is not a survey of every existing platform."}
+{"kind":"slide","id":"sl/ty1vzc","slide":6,"title":"Objectives / Proposed Idea","textShapes":15}
+{"kind":"textbox","id":"sh/ni5g76h8","slide":6,"text":"Objectives / Proposed Idea","textPreview":"Objectives / Proposed Idea","textChars":26,"textLines":1,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/8jexgbid","slide":6,"text":"06","textPreview":"06","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/94ny9gzy","slide":6,"text":"Approved sources","textPreview":"Approved sources","textChars":16,"textLines":1,"bbox":[64,167,310,46]}
+{"kind":"textbox","id":"sh/ydcfa10b","slide":6,"text":"Campus staff verify policy and learning material.","textPreview":"Campus staff verify policy and learning material.","textChars":49,"textLines":1,"bbox":[64,224,310,115]}
+{"kind":"textbox","id":"sh/ze5g361w","slide":6,"text":"Adaptive assessment","textPreview":"Adaptive assessment","textChars":19,"textLines":1,"bbox":[455,167,360,46]}
+{"kind":"textbox","id":"sh/0fexcbih","slide":6,"text":"Reviewed AI questions match topic, difficulty and learner uncertainty.","textPreview":"Reviewed AI questions match topic, difficulty and learner uncertainty.","textChars":70,"textLines":1,"bbox":[455,224,360,125]}
+{"kind":"textbox","id":"sh/lgny5wz2","slide":6,"text":"Personalized feedback","textPreview":"Personalized feedback","textChars":21,"textLines":1,"bbox":[866,167,350,46]}
+{"kind":"textbox","id":"sh/i9gzml0v","slide":6,"text":"Students receive explanations and resources. Staff see aggregate gaps.","textPreview":"Students receive explanations and resources. Staff see aggregate gaps.","textChars":70,"textLines":1,"bbox":[866,224,350,130]}
+{"kind":"shape","id":"sh/japgfqh0","slide":6,"bbox":[358,362,75,29]}
+{"kind":"shape","id":"sh/netsji5w","slide":6,"bbox":[770,362,75,29]}
+{"kind":"textbox","id":"sh/mdkrqd4b","slide":6,"text":"95%","textPreview":"95%","textChars":3,"textLines":1,"bbox":[64,426,250,100]}
+{"kind":"textbox","id":"sh/90balsn2","slide":6,"text":"factual correctness","textPreview":"factual correctness","textChars":19,"textLines":1,"bbox":[64,528,330,50]}
+{"kind":"textbox","id":"sh/oz29snmh","slide":6,"text":"≥10 pp","textPreview":"≥10 pp","textChars":6,"textLines":1,"bbox":[455,426,350,100]}
+{"kind":"textbox","id":"sh/v2dsni58","slide":6,"text":"mean pre/post gain","textPreview":"mean pre/post gain","textChars":18,"textLines":1,"bbox":[455,528,350,50]}
+{"kind":"textbox","id":"sh/a1krud4n","slide":6,"text":"0.80","textPreview":"0.80","textChars":4,"textLines":1,"bbox":[866,426,300,100]}
+{"kind":"textbox","id":"sh/x4vapsny","slide":6,"text":"weak-area macro F1","textPreview":"weak-area macro F1","textChars":18,"textLines":1,"bbox":[866,528,350,50]}
+{"kind":"textbox","id":"sh/w3m9wnmd","slide":6,"text":"Proposed pilot targets. Every generated question requires approval before use.","textPreview":"Proposed pilot targets. Every generated question requires approval before use.","textChars":78,"textLines":1,"bbox":[64,631,1130,40]}
+{"kind":"notes","id":"nt/ty1vzc","slide":6,"text":"\nProject source: campus-environmental-awareness-prd.md, Draft 1.0, 2 October 2026. Targets are proposed pilot acceptance criteria, not measured results."}
+{"kind":"slide","id":"sl/lsmp4j","slide":7,"title":"Project Plan / Next Steps","textShapes":23}
+{"kind":"textbox","id":"sh/gj6l0ji5","slide":7,"text":"Project Plan / Next Steps","textPreview":"Project Plan / Next Steps","textChars":25,"textLines":1,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/vixk7ehk","slide":7,"text":"07","textPreview":"07","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/uho3y90z","slide":7,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[64,171,210,80]}
+{"kind":"textbox","id":"sh/9gv25oze","slide":7,"text":"Weeks 1–2","textPreview":"Weeks 1–2","textChars":9,"textLines":1,"bbox":[64,268,215,45]}
+{"kind":"textbox","id":"sh/8fm1wjit","slide":7,"text":"Discovery","textPreview":"Discovery","textChars":9,"textLines":1,"bbox":[64,327,215,82]}
+{"kind":"textbox","id":"sh/7edk3eh8","slide":7,"text":"Sources, taxonomy and privacy review","textPreview":"Sources, taxonomy and privacy review","textChars":36,"textLines":1,"bbox":[64,430,205,140]}
+{"kind":"textbox","id":"sh/md4ju90n","slide":7,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[297,171,210,80]}
+{"kind":"textbox","id":"sh/lcv214zi","slide":7,"text":"Weeks 3–4","textPreview":"Weeks 3–4","textChars":9,"textLines":1,"bbox":[297,268,215,45]}
+{"kind":"textbox","id":"sh/kbm1szix","slide":7,"text":"Content foundation","textPreview":"Content foundation","textChars":18,"textLines":1,"bbox":[297,327,215,82]}
+{"kind":"textbox","id":"sh/ixgnq547","slide":7,"text":"Reviewed bank and validation workflow","textPreview":"Reviewed bank and validation workflow","textChars":37,"textLines":1,"bbox":[297,430,205,140]}
+{"kind":"textbox","id":"sh/jyp4jals","slide":7,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[530,171,210,80]}
+{"kind":"textbox","id":"sh/kzy5sfmd","slide":7,"text":"Weeks 5–8","textPreview":"Weeks 5–8","textChars":9,"textLines":1,"bbox":[530,268,215,45]}
+{"kind":"textbox","id":"sh/507mlk3y","slide":7,"text":"Student MVP","textPreview":"Student MVP","textChars":11,"textLines":1,"bbox":[530,327,215,82]}
+{"kind":"textbox","id":"sh/atwnm54b","slide":7,"text":"Adaptive session and feedback","textPreview":"Adaptive session and feedback","textChars":29,"textLines":1,"bbox":[530,430,205,140]}
+{"kind":"textbox","id":"sh/vu54fa5g","slide":7,"text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[763,171,210,80]}
+{"kind":"textbox","id":"sh/wvy5ofm1","slide":7,"text":"Weeks 9–10","textPreview":"Weeks 9–10","textChars":10,"textLines":1,"bbox":[763,268,215,45]}
+{"kind":"textbox","id":"sh/xw7mh0nm","slide":7,"text":"Coordinator pilot","textPreview":"Coordinator pilot","textChars":17,"textLines":1,"bbox":[763,327,215,82]}
+{"kind":"textbox","id":"sh/m5w3il4z","slide":7,"text":"Aggregate dashboard and audit trail","textPreview":"Aggregate dashboard and audit trail","textChars":35,"textLines":1,"bbox":[763,430,205,140]}
+{"kind":"textbox","id":"sh/nq54bq5k","slide":7,"text":"05","textPreview":"05","textChars":2,"textLines":1,"bbox":[996,171,210,80]}
+{"kind":"textbox","id":"sh/ba1kjmlc","slide":7,"text":"Weeks 11–12","textPreview":"Weeks 11–12","textChars":11,"textLines":1,"bbox":[996,268,215,45]}
+{"kind":"textbox","id":"sh/q9sjqhkr","slide":7,"text":"Evaluation","textPreview":"Evaluation","textChars":10,"textLines":1,"bbox":[996,327,215,82]}
+{"kind":"textbox","id":"sh/dw32lw3i","slide":7,"text":"Pre/post comparison and go/no-go","textPreview":"Pre/post comparison and go/no-go","textChars":32,"textLines":1,"bbox":[996,430,205,140]}
+{"kind":"textbox","id":"sh/cba1sr2x","slide":7,"text":"Proposed timeline. Next action: confirm campus source owners and baseline assessment.","textPreview":"Proposed timeline. Next action: confirm campus source owners and baseline assessment.","textChars":85,"textLines":1,"bbox":[64,618,1130,50]}
+{"kind":"notes","id":"nt/lsmp4j","slide":7,"text":"Proposed 12-week schedule is an authoring assumption. The PRD defines phases but does not prescribe week counts.\nProject source: campus-environmental-awareness-prd.md, Draft 1.0, 2 October 2026. Targets are proposed pilot acceptance criteria, not measured results."}
+{"kind":"slide","id":"sl/f8txra","slide":8,"title":"Applications of the Project","textShapes":12}
+{"kind":"textbox","id":"sh/3a5kvqhk","slide":8,"text":"Applications of the Project","textPreview":"Applications of the Project","textChars":27,"textLines":1,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/4belobi5","slide":8,"text":"08","textPreview":"08","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/5cnmxgzq","slide":8,"text":"01","textPreview":"01","textChars":2,"textLines":1,"bbox":[64,165,90,90]}
+{"kind":"textbox","id":"sh/u5c3i103","slide":8,"text":"Student orientation","textPreview":"Student orientation","textChars":19,"textLines":1,"bbox":[172,168,980,45]}
+{"kind":"textbox","id":"sh/v6lkr6ho","slide":8,"text":"Identify starting knowledge and recommend campus-specific learning.","textPreview":"Identify starting knowledge and recommend campus-specific learning.","textChars":67,"textLines":1,"bbox":[172,216,990,66]}
+{"kind":"textbox","id":"sh/g7ulkbi9","slide":8,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[64,315,90,90]}
+{"kind":"textbox","id":"sh/h832tgzu","slide":8,"text":"Sustainability campaigns","textPreview":"Sustainability campaigns","textChars":24,"textLines":1,"bbox":[172,318,980,45]}
+{"kind":"textbox","id":"sh/6hc3e107","slide":8,"text":"Use aggregate topic gaps to choose messages and compare pre/post awareness.","textPreview":"Use aggregate topic gaps to choose messages and compare pre/post awareness.","textChars":75,"textLines":1,"bbox":[172,366,990,66]}
+{"kind":"textbox","id":"sh/72lkn6hs","slide":8,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[64,465,90,90]}
+{"kind":"textbox","id":"sh/3uxgbq1s","slide":8,"text":"Coursework and research","textPreview":"Coursework and research","textChars":23,"textLines":1,"bbox":[172,468,980,45]}
+{"kind":"textbox","id":"sh/29oz2lk7","slide":8,"text":"Support formative learning and consented evaluation of adaptive assessment.","textPreview":"Support formative learning and consented evaluation of adaptive assessment.","textChars":75,"textLines":1,"bbox":[172,516,990,66]}
+{"kind":"textbox","id":"sh/pwfyd0ji","slide":8,"text":"Awareness scores measure knowledge. Operational savings require separate measurement.","textPreview":"Awareness scores measure knowledge. Operational savings require separate measurement.","textChars":85,"textLines":1,"bbox":[64,633,1110,35]}
+{"kind":"notes","id":"nt/f8txra","slide":8,"text":"\nProject source: campus-environmental-awareness-prd.md, Draft 1.0, 2 October 2026. Targets are proposed pilot acceptance criteria, not measured results."}
+{"kind":"slide","id":"sl/ial35n","slide":9,"title":"SDG Goals Mapped to the Project","textShapes":12}
+{"kind":"textbox","id":"sh/mxozadc7","slide":9,"text":"SDG Goals Mapped to the Project","textPreview":"SDG Goals Mapped to the Project","textChars":31,"textLines":1,"bbox":[64,44,1152,100]}
+{"kind":"textbox","id":"sh/9kzilsby","slide":9,"text":"09","textPreview":"09","textChars":2,"textLines":1,"bbox":[1160,657,50,30]}
+{"kind":"textbox","id":"sh/8jqhcnud","slide":9,"text":"4","textPreview":"4","textChars":1,"textLines":1,"bbox":[64,164,90,90]}
+{"kind":"textbox","id":"sh/vmh0nit4","slide":9,"text":"Quality Education · Target 4.7","textPreview":"Quality Education · Target 4.7","textChars":30,"textLines":1,"bbox":[172,167,980,45]}
+{"kind":"textbox","id":"sh/ul8zexcj","slide":9,"text":"Assess knowledge and skills for sustainable development through personalized learning.","textPreview":"Assess knowledge and skills for sustainable development through personalized learning.","textChars":86,"textLines":1,"bbox":[172,215,990,66]}
+{"kind":"textbox","id":"sh/hozipsba","slide":9,"text":"12","textPreview":"12","textChars":2,"textLines":1,"bbox":[64,315,90,90]}
+{"kind":"textbox","id":"sh/wnqhgnup","slide":9,"text":"Responsible Consumption and Production · Target 12.8","textPreview":"Responsible Consumption and Production · Target 12.8","textChars":52,"textLines":1,"bbox":[172,318,980,45]}
+{"kind":"textbox","id":"sh/jq10r2t0","slide":9,"text":"Improve awareness of waste segregation, e-waste and single-use plastics.","textPreview":"Improve awareness of waste segregation, e-waste and single-use plastics.","textChars":72,"textLines":1,"bbox":[172,366,990,66]}
+{"kind":"textbox","id":"sh/ip8zixsf","slide":9,"text":"13","textPreview":"13","textChars":2,"textLines":1,"bbox":[64,466,90,90]}
+{"kind":"textbox","id":"sh/kje54n6t","slide":9,"text":"Climate Action · Target 13.3","textPreview":"Climate Action · Target 13.3","textChars":28,"textLines":1,"bbox":[172,469,980,45]}
+{"kind":"textbox","id":"sh/lknmdsne","slide":9,"text":"Support environmental education through energy conservation and climate awareness.","textPreview":"Support environmental education through energy conservation and climate awareness.","textChars":82,"textLines":1,"bbox":[172,517,990,66]}
+{"kind":"textbox","id":"sh/yhwn2do3","slide":9,"text":"Primary mapping: educational awareness. Resource outcomes need independent evidence.","textPreview":"Primary mapping: educational awareness. Resource outcomes need independent evidence.","textChars":84,"textLines":1,"bbox":[64,633,1110,35]}
+{"kind":"notes","id":"nt/ial35n","slide":9,"text":"Sources: https://sdgs.un.org/2030agenda and https://sdgs.un.org/goals. Mapping is a project interpretation, not UN certification.\nProject source: campus-environmental-awareness-prd.md, Draft 1.0, 2 October 2026. Targets are proposed pilot acceptance criteria, not measured results."}

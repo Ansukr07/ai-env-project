@@ -1,0 +1,98 @@
+import { useState } from "react";
+import { ArrowRight, Check, FileUp, Plus, Trash2 } from "lucide-react";
+import { parseQuestionCsv, validQuestion } from "./questionCsv.js";
+
+const topics = [["waste", "Waste & recycling"], ["water", "Water care"], ["energy", "Energy use"], ["ewaste", "E-waste"], ["plastics", "Single-use plastics"]];
+const blankQuestion = () => ({ category: "waste", difficulty: 1, prompt: "", options: ["", "", "", ""], answer: 0, explanation: "", timeLimitSeconds: null });
+const blankDetails = () => ({ title: "", body: "", topic: "all", dueAt: "", defaultTimeLimitSeconds: 60 });
+
+export default function AssignmentBuilder({ posts, savedQuestions = [], onPublish, onArchive }) {
+  const [details, setDetails] = useState(blankDetails);
+  const [questions, setQuestions] = useState([]);
+  const [manual, setManual] = useState(false);
+  const [question, setQuestion] = useState(blankQuestion);
+  const [reviewing, setReviewing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  function editDetails(key, value) { setDetails((current) => ({ ...current, [key]: value })); setReviewing(false); }
+  async function importCsv(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setError(""); setNotice("");
+    try {
+      const imported = parseQuestionCsv(await file.text());
+      if (questions.length + imported.length > 50) throw new Error("An assignment can contain up to 50 questions.");
+      setQuestions((current) => [...current, ...imported]);
+      setReviewing(false);
+      setNotice(`${imported.length} question${imported.length === 1 ? "" : "s"} added to this draft. Add more or review the assignment.`);
+    } catch (reason) { setError(reason.message); }
+    event.target.value = "";
+  }
+  function addManual(event) {
+    event.preventDefault(); setError(""); setNotice("");
+    const normalized = { ...question, timeLimitSeconds: question.timeLimitSeconds ?? details.defaultTimeLimitSeconds, prompt: question.prompt.trim(), explanation: question.explanation.trim(), options: question.options.map((option) => option.trim()) };
+    if (!validQuestion(normalized)) { setError("Enter a question, 3–5 distinct answers, a correct choice, and an explanation of at least 12 characters."); return; }
+    if (questions.length >= 50) { setError("An assignment can contain up to 50 questions."); return; }
+    setQuestions((current) => [...current, normalized]); setQuestion(blankQuestion()); setManual(false); setReviewing(false);
+    setNotice("Question added to this draft.");
+  }
+  function addSaved(item) {
+    setError(""); setNotice("");
+    if (questions.length >= 50) { setError("An assignment can contain up to 50 questions."); return; }
+    if (questions.some((draft) => draft.sourceQuestionId === item.questionId)) return;
+    setQuestions((current) => [...current, { sourceQuestionId: item.questionId, category: item.category, difficulty: item.difficulty, prompt: item.prompt, options: item.options, answer: item.answer, explanation: item.explanation }]);
+    setReviewing(false);
+    setNotice("Saved question added to this draft.");
+  }
+  function prepareReview() {
+    setError(""); setNotice("");
+    if (manual && (question.prompt.trim() || question.options.some((option) => option.trim()) || question.explanation.trim())) { setError("Add the question you are editing, or close the editor before reviewing."); return; }
+    if (!details.title.trim() || !details.body.trim()) { setError("Add an assignment title and instructions before reviewing."); return; }
+    if (!Number.isInteger(details.defaultTimeLimitSeconds) || details.defaultTimeLimitSeconds < 10 || details.defaultTimeLimitSeconds > 3600) { setError("Set a timer between 10 and 3600 seconds per question."); return; }
+    if (!questions.length) { setError("Add at least one question before reviewing."); return; }
+    setReviewing(true);
+  }
+  async function publish() {
+    setBusy(true); setError("");
+    try {
+      await onPublish({ ...details, questions, kind: "assignment" });
+      setDetails(blankDetails()); setQuestions([]); setQuestion(blankQuestion()); setReviewing(false); setManual(false);
+      setNotice("Assignment published. Students can now answer its questions.");
+    } catch (reason) { setError(reason.message); }
+    finally { setBusy(false); }
+  }
+
+  return <>
+    <section className="teacher-panel assignment-builder" aria-labelledby="assignment-builder-title">
+      <div className="dashboard-section-heading"><div><h2 id="assignment-builder-title">Build an assignment</h2><p>Add details, collect questions, then confirm publication.</p></div><span className="assignment-count">{questions.length} / 50 questions</span></div>
+      {error && <p className="teacher-message is-error" role="alert">{error}</p>}
+      {notice && <p className="teacher-message" role="status">{notice}</p>}
+      <div className="assignment-builder-columns">
+        <div className="assignment-builder-details">
+          <h3>Assignment details</h3>
+          <div className="teacher-form assignment-details-form">
+            <label className="teacher-wide">Title<input value={details.title} onChange={(event) => editDetails("title", event.target.value)} maxLength={160} placeholder="e.g. Campus waste sorting" required /></label>
+            <label>Topic<select value={details.topic} onChange={(event) => editDetails("topic", event.target.value)}><option value="all">All topics</option>{topics.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+            <label>Due date (optional)<input type="date" value={details.dueAt} onChange={(event) => editDetails("dueAt", event.target.value)} /></label>
+            <label className="teacher-wide">Default timer per question (seconds)<input type="number" min={10} max={3600} value={details.defaultTimeLimitSeconds} onChange={(event) => editDetails("defaultTimeLimitSeconds", Number(event.target.value))} required /></label>
+            <label className="teacher-wide">Instructions<textarea value={details.body} onChange={(event) => editDetails("body", event.target.value)} maxLength={3000} rows={3} placeholder="What should students do?" required /></label>
+          </div>
+        </div>
+        <div className="assignment-builder-import">
+          <h3>Add questions</h3>
+          <p>Import a CSV or add questions one at a time. Nothing is published until you confirm.</p>
+          <div className="assignment-import-actions"><label className="teacher-upload"><FileUp size={17} /> Import CSV<input type="file" accept=".csv,text/csv" onChange={importCsv} /></label><button type="button" className="assignment-add-button" onClick={() => { setManual((current) => !current); setReviewing(false); }}><Plus size={17} /> {manual ? "Close editor" : "Add a question"}</button></div>
+          <div className="teacher-template-links"><a className="teacher-template-link" href="/demo-questions.csv" download>Download demo questions</a><a className="teacher-template-link" href="/teacher-questions-template.csv" download>Blank CSV template</a></div>
+          <p className="assignment-import-hint">CSV columns: topic, difficulty, question, option_a–e, correct_answer, explanation. Add time_limit_seconds to set a different timer for each row.</p>
+          {savedQuestions.length > 0 && <details className="assignment-saved-questions"><summary>Use saved questions ({savedQuestions.length})</summary><div>{savedQuestions.map((item) => <div key={item.questionId}><span>{item.prompt}</span><button type="button" onClick={() => addSaved(item)} disabled={questions.some((draft) => draft.sourceQuestionId === item.questionId)}>{questions.some((draft) => draft.sourceQuestionId === item.questionId) ? "Added" : "Add"}</button></div>)}</div></details>}
+        </div>
+      </div>
+      {manual && <form className="assignment-manual" onSubmit={addManual}><div className="assignment-manual-heading"><h3>New question</h3><span>Saved to this draft</span></div><div className="teacher-form"><label>Topic<select value={question.category} onChange={(event) => setQuestion({ ...question, category: event.target.value })}>{topics.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label>Difficulty<select value={question.difficulty} onChange={(event) => setQuestion({ ...question, difficulty: Number(event.target.value) })}><option value={1}>1 · Introductory</option><option value={2}>2 · Intermediate</option><option value={3}>3 · Advanced</option></select></label><label className="teacher-wide">Question<input value={question.prompt} onChange={(event) => setQuestion({ ...question, prompt: event.target.value })} minLength={12} maxLength={600} required /></label><div className="teacher-wide teacher-options"><span>Answer choices · select the correct one</span>{question.options.map((option, index) => <label key={index}><input type="radio" name="draft-correct-answer" checked={question.answer === index} onChange={() => setQuestion({ ...question, answer: index })} aria-label={`Mark option ${String.fromCharCode(65 + index)} correct`} /><b>{String.fromCharCode(65 + index)}</b><input value={option} onChange={(event) => setQuestion({ ...question, options: question.options.map((item, at) => at === index ? event.target.value : item) })} maxLength={240} required /></label>)}</div><label>Timer for this question (seconds)<input type="number" min={10} max={3600} value={question.timeLimitSeconds ?? details.defaultTimeLimitSeconds} onChange={(event) => setQuestion({ ...question, timeLimitSeconds: Number(event.target.value) })} required /></label><label className="teacher-wide">Explanation<textarea value={question.explanation} onChange={(event) => setQuestion({ ...question, explanation: event.target.value })} minLength={12} maxLength={1200} rows={2} required /></label><button type="submit" className="dashboard-new">Add to draft <Plus size={16} /></button></div></form>}
+      <div className="assignment-draft"><div className="assignment-draft-heading"><div><h3>Questions in this draft</h3><p>{questions.length ? "Review the set before publishing." : "Imported and manually added questions will appear here."}</p></div></div>{questions.length > 0 && <ol className="assignment-draft-list">{questions.map((item, index) => <li key={index}><span>{index + 1}</span><div><strong>{item.prompt}</strong><small>{topics.find(([id]) => id === item.category)?.[1]} · Level {item.difficulty} · {item.timeLimitSeconds ?? details.defaultTimeLimitSeconds}s · Correct: {item.options[item.answer]}</small></div><button type="button" onClick={() => { setQuestions((current) => current.filter((_, at) => at !== index)); setReviewing(false); }} aria-label={`Remove question ${index + 1}`}><Trash2 size={16} /></button></li>)}</ol>}</div>
+      <div className="assignment-publish-bar"><div><strong>{reviewing ? "Ready to publish" : "Draft assignment"}</strong><span>{details.title || "Add a title"} · {questions.length} question{questions.length === 1 ? "" : "s"}</span></div>{reviewing ? <div className="assignment-publish-actions"><button type="button" className="assignment-back-button" onClick={() => setReviewing(false)}>Keep editing</button><button type="button" className="dashboard-new" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Confirm & publish assignment"} <Check size={16} /></button></div> : <button type="button" className="dashboard-new" onClick={prepareReview}>Review assignment <ArrowRight size={16} /></button>}</div>
+    </section>
+    <section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Published assignments</h2><p>Question assignments appear in the student dashboard.</p></div></div>{posts.length ? <div className="teacher-post-list">{posts.map((post) => <article key={post.postId}><div><span>{post.teacher} · {post.questions?.length || 0} questions · {post.submissionCount || 0} submissions{post.dueAt ? ` · Due ${new Date(post.dueAt).toLocaleDateString()}` : ""}</span><h3>{post.title}</h3><p>{post.body}</p></div><button onClick={() => onArchive(post.postId)}><Trash2 size={15} /> Archive</button></article>)}</div> : <div className="teacher-empty">No assignments published yet.</div>}</section>
+  </>;
+}
