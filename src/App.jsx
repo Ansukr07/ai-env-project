@@ -115,7 +115,7 @@ const demoProctoredAssignment = {
   body: "A short demo exam. It opens in fullscreen. Leaving the window, exiting fullscreen, or copying a question is recorded. After 3 warnings the exam is submitted.",
   topic: "all",
   teacher: "Demo Teacher",
-  questionCount: 3,
+  questionCount: 5,
   hasQuestions: true,
   proctored: true,
   demo: true,

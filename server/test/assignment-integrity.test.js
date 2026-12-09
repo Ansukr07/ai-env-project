@@ -109,7 +109,7 @@ test("assignment due date, reveal gate, and teacher-only submissions", async (t)
   const answered = await fetch(`${base}/api/student/assignments/${postId}/answer`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ questionId: startedBody.attempt.question.questionId, selected: 1 }),
+    body: JSON.stringify({ questionId: startedBody.attempt.question.questionId, selected: 1, submit: true }),
   });
   const answeredBody = await answered.json();
   assert.equal(answered.status, 200, JSON.stringify(answeredBody));

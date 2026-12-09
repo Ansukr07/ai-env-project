@@ -17,6 +17,8 @@ const serverNow = () => new Date().toISOString();
 const attemptKey = (userId, postId) => `${userId}:${postId}`;
 const timeLimit = (question) => question.timeLimitSeconds || 60;
 const deadlineFor = (question, now = Date.now()) => new Date(now + timeLimit(question) * 1000);
+const isExam = (post) => post?.integrity?.mode === "secure" || post?.integrity?.mode === "secure_strict";
+const examDeadline = (post, now = Date.now()) => new Date(now + post.questions.reduce((sum, question) => sum + timeLimit(question), 0) * 1000);
 const summaryOf = (attempt) => attempt?.integritySummary || emptySummary();
 
 function assignmentResults(post, record) {
@@ -36,13 +38,32 @@ function assignmentResults(post, record) {
   };
 }
 
-const publicAttempt = (post, attempt) => attempt?.status === "active" ? {
-  index: attempt.index,
-  total: post.questions.length,
-  deadlineAt: attempt.deadlineAt,
-  question: (({ questionId, prompt, options }) => ({ questionId, prompt, options, timeLimitSeconds: timeLimit(post.questions[attempt.index]) }))(post.questions[attempt.index]),
-  integritySummary: summaryOf(attempt),
-} : null;
+const publicQuestion = (question) => ({ questionId: question.questionId, prompt: question.prompt, options: question.options, timeLimitSeconds: timeLimit(question) });
+const publicAttempt = (post, attempt) => {
+  if (attempt?.status !== "active") return null;
+  if (isExam(post)) {
+    const index = Math.max(0, Math.min(attempt.index || 0, post.questions.length - 1));
+    return {
+      mode: "exam",
+      index,
+      total: post.questions.length,
+      deadlineAt: attempt.deadlineAt,
+      question: publicQuestion(post.questions[index]),
+      questions: post.questions.map(publicQuestion),
+      answers: post.questions.map((_, item) => Number.isInteger(attempt.answers?.[item]) ? attempt.answers[item] : null),
+      marked: post.questions.map((_, item) => Boolean(attempt.marked?.[item])),
+      visited: post.questions.map((_, item) => Boolean(attempt.visited?.[item])),
+      integritySummary: summaryOf(attempt),
+    };
+  }
+  return {
+    index: attempt.index,
+    total: post.questions.length,
+    deadlineAt: attempt.deadlineAt,
+    question: publicQuestion(post.questions[attempt.index]),
+    integritySummary: summaryOf(attempt),
+  };
+};
 
 const assignmentMeta = (post) => ({
   postId: post.postId,
@@ -109,7 +130,18 @@ async function advanceAttempt(post, attempt, submittedAnswer) {
   return { attempt: publicAttempt(post, updated), results: assignmentResults(post, completion), timedOut };
 }
 
+async function finalizeExam(post, attempt, reason) {
+  const answers = post.questions.map((_, index) => Number.isInteger(attempt.answers?.[index]) ? attempt.answers[index] : null);
+  const updated = await persistAttempt(attempt.userId, attempt.postId, {
+    answers, index: post.questions.length, status: "complete", finalizeReason: reason,
+    integrityEvents: attempt.integrityEvents, integritySummary: attempt.integritySummary, lastSeenAt: new Date(),
+  }, attempt.index);
+  const completion = updated?.status === "complete" ? await finishAttempt(post, updated) : null;
+  return { attempt: publicAttempt(post, updated), results: assignmentResults(post, completion), action: reason === "violations" ? "finalize" : "submit" };
+}
+
 async function finalizeForViolations(post, attempt) {
+  if (isExam(post)) return finalizeExam(post, attempt, "violations");
   const answers = [...(attempt.answers || [])];
   for (let index = attempt.index; index < post.questions.length; index += 1) answers[index] = answers[index] ?? null;
   const updated = await persistAttempt(attempt.userId, attempt.postId, {
@@ -126,7 +158,7 @@ async function currentState(post, userId) {
   const attempt = await loadAttempt(userId, post.postId);
   if (!attempt) return { attempt: null, results: null };
   if (attempt.status === "complete") return { attempt: null, results: assignmentResults(post, await finishAttempt(post, attempt)) };
-  if (new Date(attempt.deadlineAt).getTime() <= Date.now()) return advanceAttempt(post, attempt, null);
+  if (new Date(attempt.deadlineAt).getTime() <= Date.now()) return isExam(post) ? finalizeExam(post, attempt, "due") : advanceAttempt(post, attempt, null);
   return { attempt: publicAttempt(post, attempt), results: null };
 }
 
@@ -142,7 +174,8 @@ router.post("/assignments/:postId/start", asyncHandler(async (req, res) => {
   const existing = await currentState(post, req.user.userId);
   if (existing.results || existing.attempt) return res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...existing });
   if (pastDue(post.dueAt)) return res.status(403).json({ error: "This assignment is past its due date. New attempts cannot be started." });
-  const attempt = { userId: req.user.userId, postId: post.postId, index: 0, answers: [], deadlineAt: deadlineFor(post.questions[0]), status: "active", integrityEvents: [], integritySummary: emptySummary(), finalizeReason: null };
+  const exam = isExam(post);
+  const attempt = { userId: req.user.userId, postId: post.postId, index: 0, answers: [], marked: [], visited: exam ? [true] : [], deadlineAt: exam ? examDeadline(post) : deadlineFor(post.questions[0]), status: "active", integrityEvents: [], integritySummary: emptySummary(), finalizeReason: null };
   if (mongoose.connection.readyState === 1) {
     try { await AssignmentAttempt.create(attempt); }
     catch (error) { if (error.code !== 11000) throw error; return res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...await currentState(post, req.user.userId) }); }
@@ -156,6 +189,31 @@ router.post("/assignments/:postId/answer", asyncHandler(async (req, res) => {
   const attempt = await loadAttempt(req.user.userId, post.postId);
   if (!attempt) return res.status(409).json({ error: "Start the assignment before answering." });
   if (attempt.status === "complete") return res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...await currentState(post, req.user.userId) });
+  if (isExam(post)) {
+    if (new Date(attempt.deadlineAt).getTime() <= Date.now()) return res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...await finalizeExam(post, attempt, "due") });
+    const questionIndex = post.questions.findIndex((item) => item.questionId === req.body?.questionId);
+    if (questionIndex < 0) return res.status(409).json({ error: "This question is no longer current. Reload the assignment." });
+    const selected = req.body?.selected;
+    const clearing = selected === null || req.body?.clear === true;
+    if (!clearing && selected !== undefined && (!Number.isInteger(selected) || selected < 0 || selected >= post.questions[questionIndex].options.length)) {
+      return res.status(400).json({ error: "Choose one answer or skip this question." });
+    }
+    const answers = post.questions.map((_, index) => Number.isInteger(attempt.answers?.[index]) ? attempt.answers[index] : null);
+    if (selected !== undefined) answers[questionIndex] = clearing ? null : selected;
+    const marked = post.questions.map((_, index) => Boolean(attempt.marked?.[index]));
+    if (typeof req.body?.marked === "boolean") marked[questionIndex] = req.body.marked;
+    const visited = post.questions.map((_, index) => Boolean(attempt.visited?.[index]));
+    visited[questionIndex] = true;
+    const requested = Number.isInteger(req.body?.index) ? req.body.index : questionIndex;
+    const index = Math.max(0, Math.min(post.questions.length - 1, requested));
+    visited[index] = true;
+    if (req.body?.submit === true) {
+      const finishing = { ...attempt, answers, marked, visited, index: attempt.index };
+      return res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...await finalizeExam(post, finishing, "completed") });
+    }
+    const updated = await persistAttempt(attempt.userId, attempt.postId, { answers, marked, visited, index, lastSeenAt: new Date() }, attempt.index);
+    return res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), attempt: publicAttempt(post, updated), results: null });
+  }
   const question = post.questions[attempt.index];
   if (req.body?.questionId !== question.questionId) return res.status(409).json({ error: "This question is no longer current. Reload the assignment." });
   const selected = req.body?.selected;

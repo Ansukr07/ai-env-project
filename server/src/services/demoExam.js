@@ -20,7 +20,7 @@ export async function seedDemoProctoredExam() {
   if (process.env.VERCEL || process.env.NODE_ENV === "production") return null;
   if (await getPublishedAssignment(DEMO_EXAM_ID)) return null;
   const teacher = process.env.DEMO_TEACHER_EMAIL ? await userByEmail(process.env.DEMO_TEACHER_EMAIL.toLowerCase()) : null;
-  const picks = ["waste-01", "water-01", "energy-01"].map((id) => questionBank.find((item) => item.id === id)).filter(Boolean);
+  const picks = ["waste-01", "water-01", "energy-01", "ewaste-01", "plastics-01"].map((id) => questionBank.find((item) => item.id === id)).filter(Boolean);
   if (!picks.length) return null;
   return createClassroomPost({
     postId: DEMO_EXAM_ID,
