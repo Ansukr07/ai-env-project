@@ -1,0 +1,300 @@
+from __future__ import annotations
+
+import re
+from typing import Sequence
+
+from pydantic import BaseModel, Field
+
+from .llm import LLMClient, LLMUnavailable
+from .prompts import blind_solve_messages, grounding_messages, level_judge_messages
+from .retrieval import tokenize
+from .schemas import Chunk, GeneratedQuestion, RetrievedChunk, ValidationReport, ValidationResult
+
+NON_WORD_RE = re.compile(r"[^a-z0-9]+")
+DEDUPE_THRESHOLD = 0.78
+LEVEL_KEYWORDS = {
+    1: ("what is", "which of the following", "define", "name", "list", "identify", "recall", "label", "state"),
+    2: ("why", "explain", "compare", "classify", "reason", "difference", "how does", "describe", "interpret"),
+    3: ("scenario", "if ", "you notice", "decide", "predict", "plan", "what should", "next step", "apply", "in this case"),
+}
+
+
+class GroundingJudgement(BaseModel):
+    entailed: bool
+    quote_present: bool
+    score: float = Field(ge=0, le=1)
+    reason: str = ""
+
+
+class BlindSolveJudgement(BaseModel):
+    answer_index: int = Field(ge=0, le=3)
+    reason: str = ""
+
+
+class LevelJudgement(BaseModel):
+    level: int = Field(ge=1, le=3)
+    reason: str = ""
+
+
+class QuestionDraft(BaseModel):
+    """Permissive model for the first parse; normalized into GeneratedQuestion."""
+
+    stem: str
+    options: list[str] | dict
+    correct: int | str
+    rationale: str
+    bloom_level: int | str | None = None
+    distractor_misconceptions: list[str | None] | dict | None = None
+    chunk_ids: list[str]
+    supporting_quote: str
+    topic: str | None = None
+
+
+def _normalize_text(text: str) -> str:
+    return NON_WORD_RE.sub(" ", (text or "").lower()).strip()
+
+
+def _skipped(reason: str) -> ValidationResult:
+    return ValidationResult(passed=False, score=0.0, reason=reason, skipped=True)
+
+
+def normalize_question_payload(payload: dict, *, topic: str, level: int) -> GeneratedQuestion:
+    """Normalize common LLM shape drift before Pydantic validation."""
+    data = dict(payload)
+    data["topic"] = data.get("topic") or topic
+    if data.get("bloom_level") is None:
+        data["bloom_level"] = level
+
+    raw_level = data.get("bloom_level")
+    if isinstance(raw_level, str):
+        mapped = {
+            "1": 1, "2": 2, "3": 3,
+            "l1": 1, "l2": 2, "l3": 3,
+            "remember": 1, "understand": 2, "apply": 3,
+        }.get(raw_level.strip().lower())
+        if mapped is not None:
+            data["bloom_level"] = mapped
+
+    raw_correct = data.get("correct")
+    if isinstance(raw_correct, str):
+        if raw_correct.strip().isdigit():
+            data["correct"] = int(raw_correct.strip())
+        elif raw_correct.strip().upper() in {"A", "B", "C", "D"}:
+            data["correct"] = "ABCD".index(raw_correct.strip().upper())
+
+    options = data.get("options")
+    if isinstance(options, dict):
+        data["options"] = [options[key] for key in sorted(options.keys())]
+
+    tags = data.get("distractor_misconceptions")
+    if isinstance(tags, dict):
+        data["distractor_misconceptions"] = [tags.get(str(index)) for index in range(4)]
+    elif isinstance(tags, list):
+        normalized = list(tags)[:4]
+        while len(normalized) < 4:
+            normalized.append(None)
+        data["distractor_misconceptions"] = normalized
+    else:
+        data["distractor_misconceptions"] = [None, None, None, None]
+
+    return GeneratedQuestion.model_validate(data)
+
+
+def validate_schema(question: GeneratedQuestion, target_level: int) -> ValidationResult:
+    stem = question.stem.lower()
+    if "correct answer" in stem or "answer key" in stem:
+        return ValidationResult(passed=False, score=0.0, reason="Stem leaks answer-key language.")
+    if max(len(option) for option in question.options) > 260:
+        return ValidationResult(passed=False, score=0.0, reason="An option is longer than 260 characters.")
+    if len(set(_normalize_text(option) for option in question.options)) != 4:
+        return ValidationResult(passed=False, score=0.0, reason="Options are not distinct after normalization.")
+    if question.bloom_level not in (1, 2, 3):
+        return ValidationResult(passed=False, score=0.0, reason="Bloom level is outside 1-3.")
+    if target_level not in (1, 2, 3):
+        return ValidationResult(passed=False, score=0.0, reason="Requested Bloom level is outside 1-3.")
+    return ValidationResult(passed=True, score=1.0, reason="Schema and length checks passed.")
+
+
+def deterministic_grounding(question: GeneratedQuestion, cited_chunks: Sequence[Chunk | RetrievedChunk]) -> ValidationResult:
+    if not cited_chunks:
+        return ValidationResult(passed=False, score=0.0, reason="None of the cited chunk ids were retrieved.")
+    quote = _normalize_text(question.supporting_quote)
+    if not quote:
+        return ValidationResult(passed=False, score=0.0, reason="Supporting quote is empty after normalization.")
+
+    chunk_text = " ".join(_normalize_text(chunk.text) for chunk in cited_chunks)
+    quote_present = quote in chunk_text
+    quote_tokens = set(tokenize(question.supporting_quote))
+    chunk_tokens = set(tokenize(chunk_text))
+    quote_overlap = len(quote_tokens & chunk_tokens) / len(quote_tokens) if quote_tokens else 0.0
+    answer_tokens = set(tokenize(question.options[question.correct]))
+    answer_overlap = len(answer_tokens & chunk_tokens) / len(answer_tokens) if answer_tokens else 0.0
+
+    quote_score = 1.0 if quote_present else quote_overlap
+    score = round(0.6 * quote_score + 0.4 * answer_overlap, 4)
+    passed = (quote_present or quote_overlap >= 0.85) and answer_overlap >= 0.4
+    reason = (
+        f"quote_present={quote_present} quote_overlap={quote_overlap:.2f} "
+        f"answer_overlap={answer_overlap:.2f}"
+    )
+    return ValidationResult(passed=passed, score=max(0.0, min(1.0, score)), reason=reason)
+
+
+def validate_grounding(
+    question: GeneratedQuestion,
+    chunks: Sequence[Chunk | RetrievedChunk],
+    llm: LLMClient,
+) -> ValidationResult:
+    cited_ids = set(question.chunk_ids)
+    cited = [chunk for chunk in chunks if chunk.chunk_id in cited_ids]
+    deterministic = deterministic_grounding(question, cited)
+    if not llm.available:
+        return deterministic
+    try:
+        judgement = llm.invoke_json(grounding_messages(question, cited), GroundingJudgement)
+    except LLMUnavailable:
+        return deterministic
+    passed = deterministic.passed and judgement.entailed and judgement.quote_present
+    score = round((deterministic.score + judgement.score) / 2, 4)
+    reason = f"deterministic({deterministic.reason}); judge({judgement.reason or 'no reason'})"
+    return ValidationResult(passed=passed, score=max(0.0, min(1.0, score)), reason=reason)
+
+
+def validate_blind_solve(question: GeneratedQuestion, llm: LLMClient) -> ValidationResult:
+    if not llm.available:
+        return _skipped("Blind-solve validation requires a configured LLM.")
+    try:
+        judgement = llm.invoke_json(blind_solve_messages(question), BlindSolveJudgement)
+    except LLMUnavailable as exc:
+        return _skipped(f"Blind-solve validator unavailable: {exc}")
+    passed = judgement.answer_index == question.correct
+    return ValidationResult(
+        passed=passed,
+        score=1.0 if passed else 0.0,
+        reason=f"blind_answer={judgement.answer_index} key={question.correct}; {judgement.reason or 'no reason'}",
+    )
+
+
+def _deterministic_level(question: GeneratedQuestion) -> int:
+    stem = question.stem.lower()
+    scores = {level: sum(1 for keyword in keywords if keyword in stem) for level, keywords in LEVEL_KEYWORDS.items()}
+    if not any(scores.values()):
+        return 1
+    return max(scores, key=lambda level: (scores[level], level))
+
+
+def validate_level(question: GeneratedQuestion, target_level: int, llm: LLMClient) -> ValidationResult:
+    if llm.available:
+        try:
+            judgement = llm.invoke_json(level_judge_messages(question), LevelJudgement)
+            passed = judgement.level == target_level
+            return ValidationResult(
+                passed=passed,
+                score=1.0 if passed else 0.0,
+                reason=f"judge_level={judgement.level} target={target_level}; {judgement.reason or 'no reason'}",
+            )
+        except LLMUnavailable:
+            pass
+    judged = _deterministic_level(question)
+    passed = judged == target_level
+    return ValidationResult(
+        passed=passed,
+        score=1.0 if passed else 0.0,
+        reason=f"heuristic_level={judged} target={target_level}",
+    )
+
+
+def validate_dedupe(stem: str, recent_stems: Sequence[str], threshold: float = DEDUPE_THRESHOLD) -> ValidationResult:
+    if not recent_stems:
+        return ValidationResult(passed=True, score=1.0, reason="No recent stems to compare.")
+    normalized = _normalize_text(stem)
+    stem_tokens = set(tokenize(stem))
+    best = 0.0
+    for recent in recent_stems:
+        if normalized and normalized == _normalize_text(recent):
+            best = 1.0
+            break
+        recent_tokens = set(tokenize(recent))
+        union = stem_tokens | recent_tokens
+        similarity = len(stem_tokens & recent_tokens) / len(union) if union else 0.0
+        best = max(best, similarity)
+    passed = best < threshold
+    return ValidationResult(
+        passed=passed,
+        score=round(max(0.0, 1.0 - best), 4),
+        reason=f"max_recent_similarity={best:.3f} threshold={threshold}",
+    )
+
+
+def run_validators(
+    question: GeneratedQuestion,
+    *,
+    chunks: Sequence[Chunk | RetrievedChunk],
+    target_level: int,
+    recent_stems: Sequence[str],
+    llm: LLMClient,
+) -> ValidationReport:
+    """Run validators in the documented order and stop at the first failure."""
+    schema_check = validate_schema(question, target_level)
+    if not schema_check.passed:
+        reason = "Skipped because schema validation failed."
+        return ValidationReport(
+            schema_check=schema_check,
+            grounding=_skipped(reason),
+            blind_solve=_skipped(reason),
+            level=_skipped(reason),
+            dedupe=_skipped(reason),
+            passed=False,
+            errors=[f"schema: {schema_check.reason}"],
+        )
+
+    grounding = validate_grounding(question, chunks, llm)
+    if not grounding.passed:
+        reason = "Skipped because grounding validation failed."
+        return ValidationReport(
+            schema_check=schema_check,
+            grounding=grounding,
+            blind_solve=_skipped(reason),
+            level=_skipped(reason),
+            dedupe=_skipped(reason),
+            passed=False,
+            errors=[f"grounding: {grounding.reason}"],
+        )
+
+    blind_solve = validate_blind_solve(question, llm)
+    if not blind_solve.passed:
+        reason = "Skipped because blind-solve validation failed."
+        return ValidationReport(
+            schema_check=schema_check,
+            grounding=grounding,
+            blind_solve=blind_solve,
+            level=_skipped(reason),
+            dedupe=_skipped(reason),
+            passed=False,
+            errors=[f"blind_solve: {blind_solve.reason}"],
+        )
+
+    level = validate_level(question, target_level, llm)
+    if not level.passed:
+        reason = "Skipped because level validation failed."
+        return ValidationReport(
+            schema_check=schema_check,
+            grounding=grounding,
+            blind_solve=blind_solve,
+            level=level,
+            dedupe=_skipped(reason),
+            passed=False,
+            errors=[f"level: {level.reason}"],
+        )
+
+    dedupe = validate_dedupe(question.stem, recent_stems)
+    errors = [] if dedupe.passed else [f"dedupe: {dedupe.reason}"]
+    return ValidationReport(
+        schema_check=schema_check,
+        grounding=grounding,
+        blind_solve=blind_solve,
+        level=level,
+        dedupe=dedupe,
+        passed=dedupe.passed,
+        errors=errors,
+    )
