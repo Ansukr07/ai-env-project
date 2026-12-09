@@ -1060,6 +1060,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .assignment-session-question.is-secure { position: relative; overflow: hidden; }
 .assignment-session-question.is-secure h1, .assignment-session-question.is-secure .assignment-session-options { user-select: none; -webkit-user-select: none; }
 .assignment-session-watermark { position: absolute; inset: 18% 6%; display: flex; align-items: center; justify-content: center; color: rgba(49, 72, 32, .14); font-size: clamp(18px, 3vw, 28px); font-weight: 800; letter-spacing: .04em; transform: rotate(-18deg); pointer-events: none; user-select: none; z-index: 1; }
+.proctor-gate { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: rgba(16, 24, 20, 0.94); color: #f7f4ee; }
+.proctor-gate section { width: min(440px, 100%); display: grid; gap: 12px; }
+.proctor-gate h2 { margin: 0; font-size: 28px; line-height: 1.15; }
+.proctor-gate p { margin: 0; }
+.proctor-gate .dashboard-new { justify-self: start; }
 .assignment-integrity-banner, .assignment-integrity-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 10px 12px; border-radius: 5px; background: #fff7e8; color: #5c4316; font-size: 12px; line-height: 1.45; }
 .assignment-integrity-banner button { flex: 0 0 auto; min-height: 32px; padding: 4px 8px; border: 1px solid #5c4316; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font: inherit; font-weight: 700; }
 .assignment-submission-table { width: 100%; border-collapse: collapse; font-size: 13px; }

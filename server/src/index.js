@@ -16,6 +16,7 @@ import { runtimeReadiness } from "./services/runtimeReadiness.js";
 import { asyncHandler } from "./middleware/asyncHandler.js";
 import { randomUUID } from "node:crypto";
 import { createUser } from "./services/authRepository.js";
+import { seedDemoProctoredExam } from "./services/demoExam.js";
 import { User } from "./models/User.js";
 
 const app = express();
@@ -35,6 +36,7 @@ async function seedLocalDemoAccounts() {
     try { await createUser({ name, email: normalizedEmail, password, role }); }
     catch (error) { if (error.code !== 11000 && error.status !== 409) throw error; }
   }
+  await seedDemoProctoredExam();
 }
 
 app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(",") || true }));

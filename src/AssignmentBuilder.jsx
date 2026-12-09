@@ -4,7 +4,7 @@ import { parseQuestionCsv, validQuestion } from "./questionCsv.js";
 
 const topics = [["waste", "Waste & recycling"], ["water", "Water care"], ["energy", "Energy use"], ["ewaste", "E-waste"], ["plastics", "Single-use plastics"]];
 const blankQuestion = () => ({ category: "waste", difficulty: 1, prompt: "", options: ["", "", "", ""], answer: 0, explanation: "", timeLimitSeconds: null });
-const blankDetails = () => ({ title: "", body: "", topic: "all", dueAt: "", defaultTimeLimitSeconds: 60, integrity: { mode: "learning", requireFullscreen: false, revealAnswers: "immediate" } });
+const blankDetails = () => ({ title: "", body: "", topic: "all", dueAt: "", defaultTimeLimitSeconds: 60, integrity: { mode: "secure_strict", requireFullscreen: true, blockCopyPaste: true, trackFocusLoss: true, autoSubmitOnMaxViolations: true, maxFocusLossWarnings: 3, revealAnswers: "after_submit" } });
 
 export default function AssignmentBuilder({ posts, savedQuestions = [], onPublish, onArchive, onLoadSubmissions, onLoadIntegrity }) {
   const [details, setDetails] = useState(blankDetails);
@@ -24,7 +24,9 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
     setDetails((current) => {
       const next = { ...current.integrity, ...patch };
       if (patch.mode === "learning") { next.requireFullscreen = false; next.revealAnswers = current.integrity.revealAnswers === "after_due" ? "immediate" : current.integrity.revealAnswers; }
-      if (patch.mode && patch.mode !== "learning" && current.integrity.mode === "learning") { next.requireFullscreen = true; next.revealAnswers = "after_due"; }
+      if (patch.mode && patch.mode !== "learning" && current.integrity.mode === "learning") { next.requireFullscreen = true; next.blockCopyPaste = true; next.trackFocusLoss = true; next.autoSubmitOnMaxViolations = patch.mode === "secure_strict"; next.revealAnswers = "after_submit"; }
+      if (patch.mode === "secure") next.autoSubmitOnMaxViolations = false;
+      if (patch.mode === "secure_strict") next.autoSubmitOnMaxViolations = true;
       return { ...current, integrity: next };
     });
     setReviewing(false);
@@ -101,7 +103,7 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
             <label className="teacher-wide">Default timer per question (seconds)<input type="number" min={10} max={3600} value={details.defaultTimeLimitSeconds} onChange={(event) => editDetails("defaultTimeLimitSeconds", Number(event.target.value))} required /></label>
             <label className="teacher-wide">Instructions<textarea value={details.body} onChange={(event) => editDetails("body", event.target.value)} maxLength={3000} rows={3} placeholder="What should students do?" required /></label>
             <div className="teacher-wide teacher-integrity-fields">
-              <label>Integrity mode<select value={details.integrity.mode} onChange={(event) => editIntegrity({ mode: event.target.value })}><option value="learning">Learning (default)</option><option value="secure">Secure</option><option value="secure_strict">Secure, auto-submit on repeated notices</option></select></label>
+              <label>Integrity mode<select value={details.integrity.mode} onChange={(event) => editIntegrity({ mode: event.target.value })}><option value="secure_strict">Proctored exam (default)</option><option value="secure">Proctored, warnings only</option><option value="learning">Learning, no proctoring</option></select></label>
               <label>Reveal answers<select value={details.integrity.revealAnswers} onChange={(event) => editIntegrity({ revealAnswers: event.target.value })}><option value="immediate">Immediately</option><option value="after_submit">After submit</option><option value="after_due">After due date</option></select></label>
               <label><input type="checkbox" checked={details.integrity.requireFullscreen} onChange={(event) => editIntegrity({ requireFullscreen: event.target.checked })} /> Ask for fullscreen</label>
             </div>

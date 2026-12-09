@@ -10,6 +10,7 @@ router.get("/", asyncHandler(async (_req, res) => {
     questionCount: questions?.length || 0,
     hasQuestions: Boolean(questions?.length),
     integrity: { mode: post.integrity?.mode || "learning" },
+    proctored: post.integrity?.mode === "secure" || post.integrity?.mode === "secure_strict",
   }));
   res.set("Cache-Control", "no-store").json({ posts });
 }));

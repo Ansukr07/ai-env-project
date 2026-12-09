@@ -21,6 +21,11 @@ export async function createUser({ name, email, role, password }) {
   return safeUser(user);
 }
 
+export async function userByEmail(email) {
+  const user = connected() ? await User.findOne({ email }).lean() : users.get(email);
+  return user ? safeUser(user) : null;
+}
+
 export async function authenticateUser(email, password) {
   const user = connected() ? await User.findOne({ email }).lean() : users.get(email);
   if (!user) return null;

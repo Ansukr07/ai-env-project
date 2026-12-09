@@ -17,6 +17,9 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
+  const [fullscreenOn, setFullscreenOn] = useState(false);
+  const [focusBlocked, setFocusBlocked] = useState(false);
+  const [otherTab, setOtherTab] = useState(false);
   const expiryPending = useRef(false);
   const gate = useRef(false);
   const skew = useRef(0);
@@ -109,13 +112,21 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
   }, [secure, attempt?.question?.questionId, results, postId]);
 
   useEffect(() => {
-    if (!secure || !attempt || results || !integrity.requireFullscreen || prompted.current) return undefined;
-    prompted.current = true;
-    const node = shellRef.current;
-    if (!node?.requestFullscreen) { enqueue("fullscreen_denied", { reason: "unsupported" }); return undefined; }
-    node.requestFullscreen().then(() => { sawFullscreen.current = true; }).catch(() => enqueue("fullscreen_denied", { reason: "denied" }));
-    return undefined;
-  }, [secure, attempt?.question?.questionId, results, integrity.requireFullscreen]);
+    if (!secure || !attempt || results) return undefined;
+    if (!navigator.locks?.request) return undefined;
+    let release = () => {};
+    let stopped = false;
+    navigator.locks.request(`ecogyaan-exam-${postId}`, { ifAvailable: true }, (lock) => {
+      if (stopped) return undefined;
+      if (!lock) {
+        setOtherTab(true);
+        enqueue("multi_tab_suspect");
+        return undefined;
+      }
+      return new Promise((resolve) => { release = resolve; });
+    }).catch(() => {});
+    return () => { stopped = true; release(); };
+  }, [secure, attempt?.question?.questionId, results, postId]);
 
   useEffect(() => {
     if (!attempt || results) return undefined;
@@ -123,7 +134,10 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
     const restore = async () => {
       const hiddenMs = hiddenAt ? Date.now() - hiddenAt : 0;
       hiddenAt = 0;
-      if (secure && hiddenMs >= 1500 && Date.now() >= ackUntil.current) enqueue("focus_lost", { hiddenMs });
+      if (secure && hiddenMs >= 1500 && Date.now() >= ackUntil.current) {
+        enqueue("focus_lost", { hiddenMs });
+        setFocusBlocked(true);
+      }
       if (secure && hiddenMs > 0) enqueue("focus_restored", { hiddenMs });
       // Spec 03 visibility order: flush pending integrity events, then refetch assignment state, then show the returned warnings or results.
       await flushIntegrity();
@@ -137,19 +151,32 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
     const onPageShow = (event) => { if (event.persisted) void restore(); };
     const onFullscreen = () => {
       if (!secure) return;
-      if (document.fullscreenElement) sawFullscreen.current = true;
+      const active = Boolean(document.fullscreenElement);
+      setFullscreenOn(active);
+      if (active) sawFullscreen.current = true;
       else if (sawFullscreen.current) enqueue("fullscreen_exit");
     };
     const onPrint = () => { if (secure) enqueue("print_attempt"); };
+    const onKey = (event) => {
+      if (!secure) return;
+      const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && ["c", "x", "p", "s", "u"].includes(key)) {
+        event.preventDefault();
+        enqueue(key === "p" ? "print_attempt" : "copy_attempt");
+      }
+    };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pageshow", onPageShow);
     document.addEventListener("fullscreenchange", onFullscreen);
     window.addEventListener("beforeprint", onPrint);
+    window.addEventListener("keydown", onKey);
+    setFullscreenOn(Boolean(document.fullscreenElement));
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pageshow", onPageShow);
       document.removeEventListener("fullscreenchange", onFullscreen);
       window.removeEventListener("beforeprint", onPrint);
+      window.removeEventListener("keydown", onKey);
     };
   }, [attempt?.question?.questionId, results, secure, postId]);
 
@@ -163,10 +190,33 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
       .finally(() => { expiryPending.current = false; });
   }, [remaining, attempt?.question?.questionId, results, busy, postId]);
 
+  async function enterFullscreen() {
+    const node = shellRef.current;
+    if (!node?.requestFullscreen) {
+      enqueue("fullscreen_denied", { reason: "unsupported" });
+      setError("This browser cannot lock the exam to fullscreen.");
+      return false;
+    }
+    try {
+      await node.requestFullscreen();
+      sawFullscreen.current = true;
+      setFullscreenOn(true);
+      return true;
+    } catch {
+      enqueue("fullscreen_denied", { reason: "denied" });
+      setError("Allow fullscreen to take this proctored exam.");
+      return false;
+    }
+  }
   async function start() {
     setBusy(true); setError("");
-    try { applyState(await api(`/api/student/assignments/${encodeURIComponent(postId)}/start`, { method: "POST" })); }
-    catch (reason) { setError(reason.message); }
+    try {
+      if (secure && integrity.requireFullscreen) {
+        const locked = await enterFullscreen();
+        if (!locked) return;
+      }
+      applyState(await api(`/api/student/assignments/${encodeURIComponent(postId)}/start`, { method: "POST" }));
+    } catch (reason) { setError(reason.message); }
     finally { setBusy(false); }
   }
   async function answer(choice) {
@@ -186,6 +236,10 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
     event.preventDefault();
     enqueue(code);
   }
+  async function returnToExam() {
+    setFocusBlocked(false);
+    if (integrity.requireFullscreen && !document.fullscreenElement) await enterFullscreen();
+  }
   function acknowledge() {
     ackUntil.current = Date.now() + 30000;
     enqueue("accessibility_ack", { reason: "still-here" });
@@ -195,22 +249,25 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
   const warningCount = summary?.warningCount || 0;
   const warningMax = integrity.maxFocusLossWarnings || 3;
   const limits = assignment?.timeLimitsSeconds || [];
+  const fullscreenRequired = secure && integrity.requireFullscreen && !fullscreenOn;
+  const proctorBlocked = Boolean(attempt && !results && (otherTab || focusBlocked || fullscreenRequired));
 
   return <main id="main-content" className={`assignment-session-page${secure ? " is-secure" : ""}`} ref={shellRef}>
     <div className="assignment-session-wrap">
       <button type="button" className="assignment-session-back" onClick={onClose}><ArrowLeft size={17} /> Back to assignments</button>
       {loading && <div className="assignment-session-card"><p>Opening assignment…</p></div>}
       {error && <div className="teacher-message is-error" role="alert"><span>{error}</span><button type="button" onClick={() => reloadProgress()} disabled={busy}>Retry</button></div>}
-      {assignment && !attempt && !results && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{assignment.teacher} · {assignment.questionCount} questions</p><h1>{assignment.title}</h1><p>{assignment.body}</p><div className="assignment-session-rule"><Clock3 size={20} /><span>{limits.length ? `${Math.min(...limits)}${Math.min(...limits) === Math.max(...limits) ? "" : `–${Math.max(...limits)}`} seconds per question. ` : ""}The timer starts when each question opens and continues if you leave this page. Unanswered questions count as skipped when time runs out.</span></div>{secure && <p className="assignment-integrity-note">Secure mode records focus, fullscreen, and copy attempts for your teacher. Fullscreen is requested when required; declining it is recorded and you can continue. This is a signal for review, not an automatic misconduct finding.</p>}<button className="dashboard-new" onClick={start} disabled={busy}>{busy ? "Starting…" : "Start new assignment"}<ArrowRight size={17} /></button></section>}
+      {assignment && !attempt && !results && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{assignment.teacher} · {assignment.questionCount} questions</p><h1>{assignment.title}</h1><p>{assignment.body}</p><div className="assignment-session-rule"><Clock3 size={20} /><span>{limits.length ? `${Math.min(...limits)}${Math.min(...limits) === Math.max(...limits) ? "" : `–${Math.max(...limits)}`} seconds per question. ` : ""}The timer starts when each question opens and continues if you leave this page. Unanswered questions count as skipped when time runs out.</span></div>{secure && <p className="assignment-integrity-note">This exam is proctored. It opens in fullscreen, and only this tab can show it. Leaving the window, exiting fullscreen, or copying a question is recorded.{integrity.autoSubmitOnMaxViolations ? ` After ${warningMax} warnings the exam is submitted automatically.` : " Your teacher can review these signals."}</p>}<button className="dashboard-new" onClick={start} disabled={busy}>{busy ? "Starting…" : secure ? "Enter fullscreen and start" : "Start new assignment"}<ArrowRight size={17} /></button></section>}
       {assignment && attempt && <section className={`assignment-session-card assignment-session-question${secure ? " is-secure" : ""}`} aria-label={`Question ${attempt.index + 1} of ${attempt.total}`} onCopy={(event) => blockEvent(event, "copy_attempt")} onCut={(event) => blockEvent(event, "copy_attempt")} onPaste={(event) => blockEvent(event, "paste_attempt")} onContextMenu={(event) => blockEvent(event, "context_menu")}>
         {secure && integrity.watermark !== false && <div className="assignment-session-watermark" aria-hidden="true">{studentEmail || "Signed-in student"}</div>}
-        {secure && <div className="assignment-integrity-banner" role="status"><span>Integrity notices: {warningCount} of {warningMax}. These are signals for your teacher, not a misconduct verdict.</span><button type="button" onClick={acknowledge}>I am still here</button></div>}
+        {secure && <div className="assignment-integrity-banner" role="status"><span>Proctoring warnings: {warningCount} of {warningMax}.{integrity.autoSubmitOnMaxViolations ? " The exam submits automatically at the limit." : ""}</span><button type="button" onClick={acknowledge}>I am still here</button></div>}
+        {proctorBlocked && <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="proctor-gate-title"><section><h2 id="proctor-gate-title">{otherTab ? "This exam is open in another tab" : focusBlocked ? "You left the exam window" : "Fullscreen is required"}</h2><p>{otherTab ? "Close the other tab. Only one window can take a proctored exam." : focusBlocked ? `Leaving the exam was recorded. This is warning ${warningCount} of ${warningMax}.` : "The question stays hidden until the exam is fullscreen again."}</p>{!otherTab && <button type="button" className="dashboard-new" onClick={returnToExam}>Return to the exam</button>}</section></div>}
         <div className="assignment-session-meta"><span>{assignment.title}</span><strong>Question {attempt.index + 1} of {attempt.total}</strong></div>
         <div className="assignment-session-progress" role="progressbar" aria-label="Assignment progress" aria-valuenow={attempt.index} aria-valuemin={0} aria-valuemax={attempt.total}><span style={{ width: `${attempt.index / attempt.total * 100}%` }} /></div>
         <div className={`assignment-session-timer${remaining <= 10 ? " is-urgent" : ""}`} role="timer" aria-label={`${remaining} seconds remaining`}><Clock3 size={18} /><strong>{formatTime(remaining)}</strong><span>remaining for this question</span></div>
         <h1>{attempt.question.prompt}</h1>
-        <div className="assignment-session-options" role="radiogroup" aria-label="Answer choices">{attempt.question.options.map((option, index) => <label key={index} className={selected === index ? "is-selected" : ""}><input type="radio" name="assignment-answer" checked={selected === index} onChange={() => setSelected(index)} disabled={busy || gate.current} /><span>{String.fromCharCode(65 + index)}</span>{option}</label>)}</div>
-        <div className="assignment-session-actions"><p>Answers are saved as you move on. You cannot return to an earlier question.</p><button className="dashboard-new" type="button" onClick={() => answer(selected)} disabled={selected === null || busy || gate.current || remaining === 0}>{busy ? "Saving…" : attempt.index === attempt.total - 1 ? "Submit assignment" : "Save & next"}<ArrowRight size={17} /></button></div>
+        <div className="assignment-session-options" role="radiogroup" aria-label="Answer choices">{attempt.question.options.map((option, index) => <label key={index} className={selected === index ? "is-selected" : ""}><input type="radio" name="assignment-answer" checked={selected === index} onChange={() => setSelected(index)} disabled={busy || gate.current || proctorBlocked} /><span>{String.fromCharCode(65 + index)}</span>{option}</label>)}</div>
+        <div className="assignment-session-actions"><p>Answers are saved as you move on. You cannot return to an earlier question.</p><button className="dashboard-new" type="button" onClick={() => answer(selected)} disabled={selected === null || busy || gate.current || proctorBlocked || remaining === 0}>{busy ? "Saving…" : attempt.index === attempt.total - 1 ? "Submit assignment" : "Save & next"}<ArrowRight size={17} /></button></div>
       </section>}
       {assignment && results && <section className="assignment-session-card assignment-session-results"><p className="assignment-session-by">Assignment submitted</p><h1>{assignment.title}</h1><strong className="assignment-session-score">{results.score} / {results.total} correct</strong><p>{results.revealed === false ? "Your score is saved. Answer keys stay hidden until the reveal time your teacher set." : "Your answers and explanations are saved to your account."}</p><div className="assignment-session-review">{results.items.map((item, index) => <article key={item.questionId}><span>Question {index + 1} · {item.correct == null ? "Submitted" : item.selected === null ? "Time expired or skipped" : item.selected === item.correct ? "Correct" : "Needs review"}</span><h2>{item.prompt}</h2><p>Your answer: {item.selected === null ? "No answer" : item.options[item.selected]}</p>{item.correct == null ? <p>The answer key is hidden until your teacher’s reveal time.</p> : <><p>Correct answer: {item.options[item.correct]}</p><small>{item.explanation}</small></>}</article>)}</div><button className="dashboard-new" onClick={onClose}>Back to assignments <ArrowRight size={17} /></button></section>}
     </div>
