@@ -45,5 +45,5 @@ test("reports memory-demo mode and disabled generation as degraded but usable", 
   });
   assert.equal(result.ready, true);
   assert.equal(result.status, "degraded");
-  assert.deepEqual(result.degradedFeatures, ["persistent-storage", "ai-question-generation"]);
+  assert.deepEqual(result.degradedFeatures, ["persistent-storage", "ai-question-generation", "bloom-rag-generation"]);
 });

@@ -542,6 +542,10 @@ function Results({ results, onRestart, sessionId, onDelete }) {
           <p>{strongest ? "You showed a strong starting point here. Keep checking how local campus practice applies." : "Try a short campus sustainability resource, then come back for a fuller picture."}</p>
         </article>
       </section>
+      {results?.aiInsight?.advisory && <section className="learning-resources" aria-labelledby="ai-advisory-title">
+        <div className="learning-resources-heading"><div><p className="eyebrow">From your answers</p><h2 id="ai-advisory-title">What to study next</h2></div><p>This note uses the Bloom weakness check and approved retrieval passages. It is a study hint, not a grade.</p></div>
+        <article className="learning-resource"><h3>{results.aiInsight.advisory.summary}</h3>{results.aiInsight.advisory.weakAreas.map((area) => <div key={`${area.topic}-${area.bloomLevel}`}><p><strong>{area.whatWentWrong}</strong></p><p>{area.nextStep}</p>{area.whatToStudy.map((item) => <p key={item}>{item}</p>)}{area.sourceLinks.map((link) => <a key={link} href={link} target="_blank" rel="noreferrer">Open source <ExternalLink size={14} /></a>)}</div>)}</article>
+      </section>}
       <section className="learning-resources" aria-labelledby="learning-resources-title">
         <div className="learning-resources-heading"><div><p className="eyebrow">A useful next step</p><h2 id="learning-resources-title">Campus guidance to keep</h2></div><p>These approved sources match topics where another look may help.</p></div>
         {results?.resources?.length ? (

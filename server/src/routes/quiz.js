@@ -12,6 +12,7 @@ import { curriculum } from "../data/curriculum.js";
 import { misconceptionForAnswer } from "../services/distractorDiagnosis.js";
 import { teacherQuestionsForPractice } from "../services/teacherQuestionRepository.js";
 import { requireRole } from "../middleware/auth.js";
+import { loadAiInsight } from "../services/aiInsight.js";
 
 const practiceQuestions = async () => [...await approvedGeneratedQuestions(), ...await teacherQuestionsForPractice()];
 
@@ -23,6 +24,7 @@ const buildResults = async (session) => {
   results.excludedQuarantinedResponses = session.responses.length - responses.length;
   const targets = results.categories.filter((item) => item.baselineAnswered >= BASELINE_QUESTIONS_PER_CATEGORY && item.baselineMastery < 70).map((item) => item.id);
   results.resources = await learningResourcesFor(targets);
+  results.aiInsight = await loadAiInsight(responses, session.questionSnapshots ?? {});
   return results;
 };
 

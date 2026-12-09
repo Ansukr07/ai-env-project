@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,7 +20,10 @@ class Settings(BaseSettings):
     chroma_collection: str = "ecogyaan_chunks"
     chroma_embedding_model: str = "all-MiniLM-L6-v2"
 
-    data_dir: Path = Path(__file__).resolve().parent.parent / "data"
+    data_dir: Path = Field(
+        default_factory=lambda: Path(__file__).resolve().parent.parent / "data",
+        validation_alias=AliasChoices("data_dir", "DATA_DIR", "AI_DATA_DIR"),
+    )
     mongodb_uri: str | None = None
     mongodb_db_name: str = "ecogyaan"
     atlas_vector_index: str | None = None
