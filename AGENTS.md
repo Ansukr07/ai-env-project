@@ -14,6 +14,20 @@ Two separate mechanisms. Do not merge them into one model call.
 
 Teacher-authored questions (`server/src/routes/teacher.js`, CSV upload) never go through the generator. Baseline and post-check items come from `server/src/data/questionBank.js`. Generated candidates may be used only as adaptive practice, and only after approval.
 
+## Bloom RAG service
+
+`ai/` is a second FastAPI app, EcoGyaan AI, on port 8002 (`AI_SERVICE_URL`). LangGraph orchestrates retrieval-grounded question generation and weakness advisory. ChromaDB with `all-MiniLM-L6-v2` stores chunks. The model client in `ai/app/llm.py` is only a transport; it is not a LangChain agent. Default provider is Groq (`GROQ_API_KEY`, `LLM_PROVIDER=groq`). `LLM_PROVIDER=openai_compatible` uses `LLM_API_KEY`.
+
+Express is the only public door. `server/src/routes/aiGateway.js` forwards:
+
+- `GET/POST /api/teacher/materials` to `/teacher/uploads`, with `X-Teacher-Id` taken from the signed-in teacher. Ignore any teacher id sent by the browser.
+- `GET /api/admin/ai/uploads` and approve, reject, and revoke to `/admin/uploads`, with `X-Staff-Id: staff-review`. Do not forward `x-admin-key`.
+- Completed quiz results call `/weakness/analyze` and `/advise` through `server/src/services/aiInsight.js`. The student payload keeps the summary and study lines. It drops retrieved chunk text. If the service is down, results still return and `aiInsight` is null.
+
+Automated validation inside `ai/` does not publish a question into the student bank. Teacher materials stay out of retrieval until a staff reviewer approves them. Corpus PDFs load through `ai/scripts/ingest_corpus.py`. Compose runs that when `ECOGYAAN_INGEST_CORPUS=1`.
+
+`DATA_DIR` and `AI_DATA_DIR` both set the Chroma and JSON store directory. Compose gives this service `AI_LLM_MODEL` and `AI_LLM_BASE_URL` so its model settings stay separate from the older generator.
+
 ## Generation path
 
 1. A staff caller with `x-admin-key` asks for one `category`, `concept`, and `difficulty` (1–3). Concepts and allowed misconception tags come from `server/src/data/curriculum.js`.
@@ -92,3 +106,5 @@ When you touch this area, the tests that should still pass are `server/test/gene
 | Taxonomy and allowed tags | `server/src/data/curriculum.js` |
 | Fixed pre/post bank | `server/src/data/questionBank.js` |
 | Product rules | `campus-environmental-awareness-prd.md` (sections 8 and 9) |
+| Bloom RAG service | `ai/app/factory.py`, `ai/app/graphs/`, `ai/app/retrieval.py` |
+| Express bridge | `server/src/routes/aiGateway.js`, `server/src/services/aiInsight.js` |

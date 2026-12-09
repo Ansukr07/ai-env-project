@@ -13,6 +13,7 @@ The 35-question student flow uses fifteen balanced baseline questions (three per
 - React + Vite client
 - Express + MongoDB/Mongoose API
 - FastAPI question-generation service
+- Bloom RAG service in `ai/` (Chroma retrieval, LangGraph generation and advisory). Express exposes it at `/api/teacher/materials` and `/api/admin/ai/uploads`, and attaches a weakness advisory to completed quiz results when the service is up.
 
 ## Vercel deployment
 
@@ -34,7 +35,7 @@ Set `ADMIN_API_KEY` to a long random value before using staff endpoints. Set `LL
 docker compose up --build
 ```
 
-Open <http://localhost:5173>. Vite forwards `/api` calls to Express; Express uses MongoDB for persistence and calls the FastAPI generator over the private Compose network. Generation stays unavailable until a provider key is configured. Stop the stack with `Ctrl+C`; run `docker compose down` to stop it later. MongoDB data remains in the named `mongo-data` volume. Use `docker compose down -v` only when you intend to erase that data.
+Open <http://localhost:5173>. Vite forwards `/api` calls to Express; Express uses MongoDB for persistence and calls the FastAPI generator and the Bloom RAG service over the private Compose network. Generation stays unavailable until a provider key is configured. Set `GROQ_API_KEY` for the RAG service, or `LLM_PROVIDER=openai_compatible` with `LLM_API_KEY`. The RAG container reads `Corpus/` into Chroma on startup unless `ECOGYAAN_INGEST_CORPUS=0`. Stop the stack with `Ctrl+C`; run `docker compose down` to stop it later. MongoDB data remains in the named `mongo-data` volume. Use `docker compose down -v` only when you intend to erase that data.
 
 ### Run without Docker
 
