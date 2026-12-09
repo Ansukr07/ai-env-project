@@ -4,15 +4,15 @@ These documents define three coordinated implementation workstreams for EcoGyaan
 
 | Spec | Focus | Primary surfaces |
 | --- | --- | --- |
-| [`01-security-quiz-integrity.md`](./01-security-quiz-integrity.md) | HackerEarth-style quiz integrity for timed teacher assignments and optional secure adaptive sessions | `server/src/routes/student.js`, assignment attempt model, student assignment UI |
-| [`02-features-new.md`](./02-features-new.md) | New product features for students, teachers, and staff | Dashboard, teacher workspace, adaptive quiz, classroom posts |
-| [`03-backend-frontend-wiring-stale-pages.md`](./03-backend-frontend-wiring-stale-pages.md) | API/UI contracts, cache freshness, and fixing stale SPA pages | `src/App.jsx`, client fetch helpers, Express `Cache-Control`, resume/refetch |
+| [`03-security.md`](./03-security.md) | HackerEarth-style quiz integrity for timed teacher assignments and optional secure adaptive sessions | `server/src/routes/student.js`, assignment attempt model, student assignment UI |
+| [`02-features.md`](./02-features.md) | New product features for students, teachers, and staff | Dashboard, teacher workspace, adaptive quiz, classroom posts |
+| [`01-frontend-backend-fixes.md`](./01-frontend-backend-fixes.md) | API/UI contracts, cache freshness, and fixing stale SPA pages | `src/App.jsx`, client fetch helpers, Express `Cache-Control`, resume/refetch |
 
 ## Reading order
 
-1. Security (integrity policy and threat model)
-2. Features (what new capability ships)
-3. Wiring / stale pages (how client and API stay consistent while delivering 1 and 2)
+1. `01-frontend-backend-fixes.md` — keep the SPA aligned with the API and stop stale pages
+2. `02-features.md` — student, teacher, and staff features
+3. `03-security.md` — HackerEarth-style integrity for timed question assignments
 
 ## Shared non-goals
 

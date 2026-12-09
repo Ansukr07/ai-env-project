@@ -4,14 +4,14 @@
 **Workstream:** Features  
 **Product:** EcoGyaan  
 **Depends on:** Current adaptive quiz, teacher workspace, classroom posts, staff review prototype  
-**Related:** [`01-security-quiz-integrity.md`](./01-security-quiz-integrity.md), [`03-backend-frontend-wiring-stale-pages.md`](./03-backend-frontend-wiring-stale-pages.md)  
+**Related:** [`03-security.md`](./03-security.md), [`01-frontend-backend-fixes.md`](./01-frontend-backend-fixes.md)  
 **Grounded in:** `PRODUCT.md`, `campus-environmental-awareness-prd.md`, `README.md`, and the React/Express app (`src/App.jsx`, `StudentQuestionAssignment.jsx`, `TeacherDashboard.jsx`, `AssignmentBuilder.jsx`, `StaffReview.jsx`, `server/src/routes/*`)
 
 ---
 
 ## 1. Purpose
 
-Define the next product capability layer for EcoGyaan beyond the existing prototype: richer student learning loops, teacher class operations (including secure assignments from Spec 01), and staff quality/privacy workflows—without claiming certification, LMS replacement, or unvalidated learning outcomes.
+Define the next product capability layer for EcoGyaan beyond the existing prototype: richer student learning loops, teacher class operations (including secure assignments from Spec 03), and staff quality/privacy workflows—without claiming certification, LMS replacement, or unvalidated learning outcomes.
 
 ## 2. Current baseline (what already ships)
 
@@ -45,12 +45,12 @@ The PRD and PRODUCT promise adaptive assessment, grounded campus guidance, perso
 2. **Teachers** can author, schedule, monitor, and (optionally) harden timed question assignments, and publish announcements/resources without the staff key.
 3. **Staff / coordinators** can maintain approved sources and question quality, and view suppressed aggregates—moving toward named staff accounts where campus policy requires it.
 4. Features remain **evaluation-honest**: score change is a prototype signal unless equivalent forms and study design are campus-approved.
-5. New UI and APIs stay consistent with Spec 03 freshness/wiring rules so published posts and attempt state do not go stale in the SPA.
+5. New UI and APIs stay consistent with Spec 01 freshness/wiring rules so published posts and attempt state do not go stale in the SPA.
 
 ## 5. Non-goals (this release)
 
 - Formal course grades, transcripts, or LMS gradebook sync
-- Webcam proctoring / biometric identity (see Spec 01)
+- Webcam proctoring / biometric identity (see Spec 03)
 - Fully autonomous publication of AI questions without human attestations
 - Public leaderboards or identifiable student comparisons for coordinators
 - Multilingual localization beyond documenting P1 follow-up (PRD FR-16)
@@ -79,7 +79,7 @@ Priorities: **P0** pilot-critical, **P1** next, **P2** later.
 | --- | --- | --- |
 | FEAT-S1 | Onboarding copy states duration (~10–15 min), five topics, privacy/consent, and that this is educational not graded | Visible before `POST /api/quiz/start`; accessible |
 | FEAT-S2 | Consent for aggregate analytics remains opt-in and stored on the session (`consented`) | Unchecked by default; staff analytics exclude non-consented |
-| FEAT-S3 | Resume unfinished check-ins from dashboard using server `/api/quiz/mine` as source of truth | localStorage is shortcut only (Spec 03) |
+| FEAT-S3 | Resume unfinished check-ins from dashboard using server `/api/quiz/mine` as source of truth | localStorage is shortcut only (Spec 01) |
 | FEAT-S4 | Results profile shows per-category baseline mastery, post scores when complete, uncertainty / “more questions needed”, misconception tags (≥2 misses), and learning links from approved sources | Matches existing `resultSummary` + resources contract; no peer ranking |
 | FEAT-S5 | Explicit “starting-point weak areas” section uses **only** baseline answers | Copy and data fields never mix practice feedback into weak-area prediction |
 | FEAT-S6 | Skip + optional confidence continue to work; skips do not count as incorrect | Documented in UI; scores use scored items only |
@@ -96,23 +96,24 @@ Priorities: **P0** pilot-critical, **P1** next, **P2** later.
 
 | ID | Requirement | Acceptance |
 | --- | --- | --- |
-| FEAT-S9 | Dashboard lists published assignments, announcements, and HTTPS resources from `GET /api/classroom` | Freshness per Spec 03 |
+| FEAT-S9 | Dashboard lists published assignments, announcements, and HTTPS resources from `GET /api/classroom` | Freshness per Spec 01 |
 | FEAT-S10 | Distinguish **question assignments** (scored attempt) from **activity posts** (mark done) | Different CTAs: “Open questions” vs “Mark done” |
 | FEAT-S11 | Activity completion persists to account via completions API | Not a teacher grade; teacher does not receive per-student activity marks in P0 |
 | FEAT-S12 | When zero published assignments exist, show clearly labeled **example** activities | Demo copy must say examples are not teacher-assigned |
+| FEAT-S12b | Topic chart must not mix `demoTopicScores` into real results | Today `App.jsx` uses `demoTopicScores[id]` whenever there is no completed check-in, including for topics missing from `latestAssignmentResult.topicScores`. Show demo numbers only when the student has neither a check-in nor an assignment topic score, and label that chart “Example data” |
 | FEAT-S13 | Deep link `/dashboard/assignments/:postId` opens question assignment session | Back returns to assignments list |
 
-### 7.3 Students — Timed teacher question assignments (P0 + Spec 01)
+### 7.3 Students — Timed teacher question assignments (P0 + Spec 03)
 
 | ID | Requirement | Acceptance |
 | --- | --- | --- |
 | FEAT-S14 | Start/resume/answer flow remains server-authoritative for `deadlineAt` | Timer continues across leave/reload |
 | FEAT-S15 | One attempt per student per post; completed attempts show score review | No restart after complete |
-| FEAT-S16 | Secure mode UI when `integrity.mode` is `secure` / `secure_strict` | Implements Spec 01 student shell |
+| FEAT-S16 | Secure mode UI when `integrity.mode` is `secure` / `secure_strict` | Implements Spec 03 student shell |
 | FEAT-S17 | Reveal policy respected (`immediate` / `after_submit` / `after_due`) | Learning default may keep immediate explanations; secure default `after_due` |
 | FEAT-S18 | Mobile-friendly one-question layout; keyboard operable | WCAG 2.2 AA target |
 
-**API (extend):** existing student assignment routes + Spec 01 integrity/heartbeat + `serverNow` skew field.
+**API (extend):** existing student assignment routes + Spec 03 integrity/heartbeat + `serverNow` skew field.
 
 ### 7.4 Students — Post-session learning & follow-up (P1)
 
@@ -128,7 +129,7 @@ Priorities: **P0** pilot-critical, **P1** next, **P2** later.
 | --- | --- | --- |
 | FEAT-T1 | Publish assignment / announcement / resource without staff key | Existing teacher routes |
 | FEAT-T2 | Assignment builder: details, default timer, per-question timer, manual add, CSV import (≤50), saved question reuse, review-then-publish | Current `AssignmentBuilder.jsx` behavior retained and extended |
-| FEAT-T3 | Integrity settings on publish (Spec 01): mode, fullscreen, revealAnswers, etc. | Defaults `learning`; secure opt-in |
+| FEAT-T3 | Integrity settings on publish (Spec 03): mode, fullscreen, revealAnswers, etc. | Defaults `learning`; secure opt-in |
 | FEAT-T4 | Due date optional; after `dueAt`, new starts rejected (403) when enforced | Align SEC-T5 |
 | FEAT-T5 | Archive removes from student feed; past attempts remain for owner | Student list excludes archived |
 | FEAT-T6 | Workspace shows submission counts per owned post | Already partially present |
@@ -158,8 +159,8 @@ Priorities: **P0** pilot-critical, **P1** next, **P2** later.
 | ID | Requirement | Acceptance |
 | --- | --- | --- |
 | FEAT-T7 | List submissions for owned assignment: student display name/email, score, completedAt | Teacher ownership enforced |
-| FEAT-T8 | Detail view: per-item selected vs correct **only when reveal policy allows teacher mid-window** | Prefer always allowing teacher to see keys; student reveal still gated |
-| FEAT-T9 | Integrity summary column + timeline drawer | Spec 01 §8.4 |
+| FEAT-T8 | Detail view shows per-item selected vs correct for the owning teacher even while the assignment is open | Student `revealAnswers` still hides keys from students until the policy allows |
+| FEAT-T9 | Integrity summary column + timeline drawer | Spec 03 §8.4 |
 | FEAT-T10 | Export CSV of scores for one post (P1) | No other students’ adaptive quiz data |
 
 ```http
@@ -215,7 +216,7 @@ GET /api/teacher/posts/:postId/submissions.csv
 
 1. **Grounding:** Campus-specific claims require approved current sources; otherwise label as general environmental knowledge (`PRODUCT.md`).
 2. **Adaptation honesty:** Weak-area labels need ≥3 scored baseline items per category or show “more questions needed.”
-3. **Privacy:** Individual results private; coordinator views aggregate-only; integrity events are operational for assignments (Spec 01) and excluded from campus aggregates.
+3. **Privacy:** Individual results private; coordinator views aggregate-only; integrity events are operational for assignments (Spec 03) and excluded from campus aggregates.
 4. **Accessibility:** No default time pressure on adaptive check-in; timed teacher assignments disclose timers before start; keyboard and screen-reader support.
 5. **Fallback:** Generation outage must not block completion while approved bank coverage exists.
 6. **Demo vs pilot:** Example assignments and built-in bank are demonstration content until campus review replaces them.
@@ -235,7 +236,7 @@ GET /api/teacher/posts/:postId/submissions.csv
 
 1. Sign in → `/teacher` overview stats → Assignments builder → publish.
 2. Monitor submissions / integrity → archive when done.
-3. Announcements & resources forms unchanged in structure; add refresh-on-focus (Spec 03).
+3. Announcements & resources forms unchanged in structure; add refresh-on-focus (Spec 01).
 
 ### Staff
 
@@ -249,7 +250,7 @@ GET /api/teacher/posts/:postId/submissions.csv
 
 | Entity | Additions |
 | --- | --- |
-| `ClassroomPost` | `integrity` object (Spec 01); optional `closesAt` alias of due enforcement |
+| `ClassroomPost` | `integrity` object (Spec 03); optional `closesAt` alias of due enforcement |
 | `AssignmentAttempt` | integrity fields; optional `finalizeReason` |
 | `User` | optional `teacherStatus: "self" \| "invited" \| "approved"` (P1) |
 | `QuizSession` | unchanged core; optional `followUpOfSessionId` (P1) |
@@ -288,8 +289,8 @@ Extend existing smoke scripts (`smoke-live.js`, `smoke-question-assignment.js`) 
 ## 13. Rollout
 
 1. **Docs/contracts** (this PR): Specs 01–03 aligned.
-2. **Wiring freshness** (Spec 03): stop stale classroom/auth/session UI before larger feature UX.
-3. **Teacher submissions + integrity settings**: unlock Spec 01 secure mode.
+2. **Wiring freshness** (Spec 01): stop stale classroom/auth/session UI before larger feature UX.
+3. **Teacher submissions + integrity settings**: unlock Spec 03 secure mode.
 4. **Student profile polish + follow-up (P1)**.
 5. **Named staff / invited teachers** when campus identity policy is ready.
 
@@ -309,7 +310,7 @@ Extend existing smoke scripts (`smoke-live.js`, `smoke-question-assignment.js`) 
 
 - [ ] Requirements FEAT-S1–S18 and FEAT-T1–T9 and FEAT-R1–R8 accepted or explicitly deferred with ticket IDs
 - [ ] Integrity feature flags default to learning mode (no surprise secure UX)
-- [ ] Spec 03 contracts for classroom, quiz mine, auth/me, and assignment state implemented or scheduled in same milestone
+- [ ] Spec 01 contracts for classroom, quiz mine, auth/me, and assignment state implemented or scheduled in same milestone
 - [ ] Accessibility review of timed assignment intro + secure shell grace path
 - [ ] No application claim of validated learning gain from demo forms
 - [ ] Cross-links from `specs/README.md` remain accurate

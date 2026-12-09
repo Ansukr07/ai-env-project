@@ -1,16 +1,16 @@
-# Spec 03 — Backend ↔ frontend wiring & stale-page fixes
+# Spec 01 — Backend ↔ frontend wiring & stale-page fixes
 
 **Status:** Draft  
 **Workstream:** Wiring / freshness  
 **Product:** EcoGyaan  
 **Depends on:** Existing Express API + React SPA (`src/App.jsx`, `StudentQuestionAssignment.jsx`, `TeacherDashboard.jsx`, `StaffReview.jsx`)  
-**Related:** [`01-security-quiz-integrity.md`](./01-security-quiz-integrity.md), [`02-features-new.md`](./02-features-new.md)
+**Related:** [`03-security.md`](./03-security.md), [`02-features.md`](./02-features.md)
 
 ---
 
 ## 1. Purpose
 
-Make the SPA and API **contractually consistent and temporally fresh** so students, teachers, and staff never act on stale classroom posts, expired assignment timers, orphaned localStorage session IDs, or cached auth state—especially as Specs 01–02 add integrity telemetry and richer teacher/student flows.
+Make the SPA and API **contractually consistent and temporally fresh** so students, teachers, and staff never act on stale classroom posts, expired assignment timers, orphaned localStorage session IDs, or cached auth state—especially as Spec 02 adds richer teacher and student flows and Spec 03 adds integrity telemetry.
 
 ## 2. Problem statement
 
@@ -27,7 +27,7 @@ Observed gaps in the current React/Express prototype:
 | Teacher workspace load once | `TeacherDashboard` `useEffect(..., [])` | Submission counts stale while teacher keeps tab open |
 | Fragmented client HTTP helpers | `api` in `App.jsx`, `request` in assignment, `teacherRequest`, staff `request` | Inconsistent credentials (`credentials` default), error shape, and future CSRF headers |
 | Incomplete `Cache-Control: no-store` | Present on many student/teacher/auth routes; **missing** on several quiz mutating/read paths (`POST /start`, `GET .../resume`, `POST .../answer`, etc.) | Intermediary/browser can serve stale quiz JSON |
-| Spec 01/02 contracts not yet reflected in client types | N/A (docs) | Implementers risk wiring integrity/submissions ad hoc |
+| Spec 03/02 contracts not yet reflected in client types | N/A (docs) | Implementers risk wiring integrity/submissions ad hoc |
 
 ## 3. Goals
 
@@ -35,7 +35,7 @@ Observed gaps in the current React/Express prototype:
 2. **Refetch on return to the page** (visibility, bfcache pageshow, window focus) for live student/teacher surfaces.
 3. **Single shared client API helper** with credentials, no-store-aware errors, and optional 401 → sign-out.
 4. **Consistent `Cache-Control: no-store`** on all authenticated or attempt-bearing JSON responses.
-5. **Document and implement contracts** needed by Specs 01 and 02 so UI and API ship in lockstep.
+5. **Document and implement contracts** needed by Spec 02 and Spec 03 so UI and API ship in lockstep.
 6. Keep refetch polite: debounce, abort in-flight, avoid storms on rapid focus events.
 
 ## 4. Non-goals
@@ -43,7 +43,7 @@ Observed gaps in the current React/Express prototype:
 - Full realtime (WebSocket / SSE) fan-out for classroom posts (P2 optional)
 - Service worker / offline-first PWA
 - Changing Mongo persistence model
-- Implementing Spec 01 integrity product UI in this workstream beyond the refetch hooks it requires
+- Implementing Spec 03 integrity product UI in this workstream beyond the refetch hooks it requires
 - CDN cache tuning for static Vite assets (only API JSON is in scope)
 
 ---
@@ -107,7 +107,7 @@ window.focus → scheduleRefetch("focus")  // debounce 2s; coalesce with visibil
 | WIRE-A3 | On visibility/pageshow while attempt active, refetch assignment state before accepting answers | Prevents answering a question the server already timed out |
 | WIRE-A4 | Keep expiry auto-refetch when `remaining === 0` | Existing effect retained; must use shared request helper |
 | WIRE-A5 | If refetch shows `results`, transition to results view without requiring manual retry | |
-| WIRE-A6 | Secure mode (Spec 01): visibility restore also flushes pending integrity events then refetches | Order: flush → refetch → update warnings |
+| WIRE-A6 | Secure mode (Spec 03): visibility restore also flushes pending integrity events then refetches | Order: flush → refetch → update warnings |
 
 ### 6.3 Quiz session IDs: localStorage vs `/api/quiz/mine` (P0)
 
@@ -135,7 +135,7 @@ window.focus → scheduleRefetch("focus")  // debounce 2s; coalesce with visibil
 | WIRE-H1 | All JSON responses under `/api/auth/*`, `/api/quiz/*` (authenticated), `/api/student/*`, `/api/teacher/*`, `/api/classroom`, `/api/admin/*` set `Cache-Control: no-store` | Integration test or middleware assertion |
 | WIRE-H2 | Prefer a small Express middleware `res.set("Cache-Control", "no-store")` for `/api` rather than per-handler copies | Reduces drift |
 | WIRE-H3 | `204` deletions also send no-store | |
-| WIRE-H4 | Spec 01 integrity/heartbeat endpoints included | |
+| WIRE-H4 | Spec 03 integrity/heartbeat endpoints included | |
 
 **Known misses today (fix):** `POST /api/quiz/start`, `GET /api/quiz/:sessionId/resume`, `POST /api/quiz/:sessionId/answer`, `POST /api/quiz/:sessionId/report`, `GET /api/quiz/meta` (optional), some teacher POST responses—verify full audit at implementation time.
 
@@ -170,7 +170,7 @@ export async function api(path, { method = "GET", body, headers, signal, adminKe
 
 ---
 
-## 7. Contracts required by Specs 01 & 02
+## 7. Contracts required by Specs 02 and 03
 
 These fields/endpoints must be agreed here so features and security do not invent parallel shapes.
 
@@ -214,9 +214,9 @@ Rules:
 
 - `attempt` and `results` are mutually exclusive for display (both null = not started).
 - Public question never includes `correct` / misconception keying that reveals the answer.
-- When `revealAnswers` blocks student review, `results.items[]` omit or null `correct` / `explanation` until gate passes (Spec 01).
+- When `revealAnswers` blocks student review, `results.items[]` omit or null `correct` / `explanation` until gate passes (Spec 03).
 
-### 7.2 Integrity ingest (Spec 01)
+### 7.2 Integrity ingest (Spec 03)
 
 ```http
 POST /api/student/assignments/:postId/integrity
@@ -350,7 +350,7 @@ Use in StudentDashboard, TeacherDashboard, assignment session, and auth bootstra
 - [ ] Signing out in another tab → this tab loses authed chrome within one visibility cycle or next API call
 - [ ] Single client helper used by student assignment + teacher + staff paths
 - [ ] Automated check that sampled authenticated API responses include `Cache-Control: no-store`
-- [ ] Spec 01 integrity refetch order documented in code comments near assignment visibility handler
+- [ ] Spec 03 integrity refetch order documented in code comments near assignment visibility handler
 - [ ] No product feature regressions in smoke-live / smoke-question-assignment
 
 ---
@@ -374,7 +374,7 @@ Use in StudentDashboard, TeacherDashboard, assignment session, and auth bootstra
 3. `useFreshData` on StudentDashboard + TeacherDashboard.
 4. Assignment visibility refetch + skew.
 5. Mine ↔ localStorage reconciliation.
-6. Hook Spec 01 integrity flush into the same visibility path when secure mode lands.
+6. Hook Spec 03 integrity flush into the same visibility path when secure mode lands.
 
 ---
 
@@ -388,4 +388,4 @@ Use in StudentDashboard, TeacherDashboard, assignment session, and auth bootstra
 
 ## 14. Definition of done
 
-All P0 WIRE-* requirements implemented or explicitly waived with rationale; Specs 01–02 can rely on these contracts without inventing parallel client fetch stacks; smoke scripts green; stale classroom and stale timer bugs closed with regression tests.
+All P0 WIRE-* requirements implemented or explicitly waived with rationale; Specs 02 and 03 can rely on these contracts without inventing parallel client fetch stacks; smoke scripts green; stale classroom and stale timer bugs closed with regression tests.

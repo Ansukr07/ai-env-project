@@ -1,10 +1,10 @@
-# Spec 01 — Quiz security & integrity (HackerEarth-style)
+# Spec 03 — Quiz security & integrity (HackerEarth-style)
 
 **Status:** Draft  
 **Workstream:** Security  
 **Product:** EcoGyaan  
 **Depends on:** Existing timed teacher assignments (`/api/student/assignments/*`), account sessions, adaptive quiz ownership checks  
-**Related:** [`02-features-new.md`](./02-features-new.md), [`03-backend-frontend-wiring-stale-pages.md`](./03-backend-frontend-wiring-stale-pages.md)
+**Related:** [`02-features.md`](./02-features.md), [`01-frontend-backend-fixes.md`](./01-frontend-backend-fixes.md)
 
 ---
 
