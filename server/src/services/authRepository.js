@@ -47,6 +47,18 @@ export async function userForToken(token) {
   return user ? safeUser(user) : null;
 }
 
+export async function usersByIds(userIds) {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (!ids.length) return new Map();
+  if (connected()) {
+    const found = await User.find({ userId: { $in: ids } }).lean();
+    return new Map(found.map((user) => [user.userId, safeUser(user)]));
+  }
+  const map = new Map();
+  for (const user of users.values()) if (ids.includes(user.userId)) map.set(user.userId, safeUser(user));
+  return map;
+}
+
 export async function deleteAuthSession(token) {
   if (!token) return;
   const hash = tokenHash(token);

@@ -9,6 +9,7 @@ import teacherRouter from "./routes/teacher.js";
 import studentRouter from "./routes/student.js";
 import authRouter from "./routes/auth.js";
 import { optionalUser } from "./middleware/auth.js";
+import { noStore } from "./middleware/noStore.js";
 import { configuredRetentionDays } from "./services/sessionRetention.js";
 import { purgeExpiredSessions } from "./services/sessionRepository.js";
 import { runtimeReadiness } from "./services/runtimeReadiness.js";
@@ -43,6 +44,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: "256kb" }));
+app.use("/api", noStore);
 let mongoConnection;
 function connectMongo() {
   if (!process.env.MONGODB_URI || mongoose.connection.readyState === 1) return Promise.resolve();

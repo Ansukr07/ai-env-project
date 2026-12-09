@@ -7,6 +7,10 @@ const assignmentAttemptSchema = new mongoose.Schema({
   answers: [Number],
   deadlineAt: { type: Date, required: true },
   status: { type: String, enum: ["active", "complete"], default: "active" },
+  integrityEvents: { type: Array, default: [] },
+  integritySummary: { type: mongoose.Schema.Types.Mixed },
+  lastSeenAt: Date,
+  finalizeReason: { type: String, default: null },
 }, { timestamps: true });
 assignmentAttemptSchema.index({ userId: 1, postId: 1 }, { unique: true });
 

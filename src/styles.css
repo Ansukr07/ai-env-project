@@ -1056,6 +1056,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .assignment-session-review span { color: #5b783b; font-size: 11px; font-weight: 700; }
 .assignment-session-review h2 { margin: 6px 0; font-size: 15px; }
 .assignment-session-review p, .assignment-session-review small { display: block; margin: 4px 0; color: #555; font-size: 12px; line-height: 1.55; }
+.assignment-session-page.is-secure { background: #f4f6f1; }
+.assignment-session-question.is-secure { position: relative; overflow: hidden; }
+.assignment-session-question.is-secure h1, .assignment-session-question.is-secure .assignment-session-options { user-select: none; -webkit-user-select: none; }
+.assignment-session-watermark { position: absolute; inset: 18% 6%; display: flex; align-items: center; justify-content: center; color: rgba(49, 72, 32, .14); font-size: clamp(18px, 3vw, 28px); font-weight: 800; letter-spacing: .04em; transform: rotate(-18deg); pointer-events: none; user-select: none; z-index: 1; }
+.assignment-integrity-banner, .assignment-integrity-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 10px 12px; border-radius: 5px; background: #fff7e8; color: #5c4316; font-size: 12px; line-height: 1.45; }
+.assignment-integrity-banner button { flex: 0 0 auto; min-height: 32px; padding: 4px 8px; border: 1px solid #5c4316; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font: inherit; font-weight: 700; }
+.assignment-submission-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.assignment-submission-table th, .assignment-submission-table td { padding: 8px 6px; border-bottom: 1px solid #e6e6e2; text-align: left; vertical-align: top; }
+.assignment-submission-detail { margin-top: 8px; color: #444; font-size: 12px; }
+.teacher-integrity-fields { display: grid; gap: 10px; margin-top: 12px; }
 @media (max-width: 600px) { .assignment-session-page { padding: 18px 12px 50px; } .assignment-session-card { padding: 22px 18px; } .assignment-session-actions { align-items: stretch; flex-direction: column; } .assignment-session-actions button { justify-content: center; } .assignment-session-meta { flex-direction: column; gap: 3px; } }
 @media (max-width: 900px) { .assignment-builder-columns { grid-template-columns: 1fr; gap: 18px; } .assignment-builder-import { order: -1; } }
 @media (max-width: 700px) { .assignment-publish-bar { margin-right: -18px; margin-left: -18px; padding: 12px 18px; flex-wrap: wrap; } .assignment-manual .teacher-options, .student-question-item > div { grid-template-columns: 1fr; } .student-question-assignment { padding: 18px; } }

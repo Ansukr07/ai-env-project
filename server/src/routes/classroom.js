@@ -5,7 +5,12 @@ import { listClassroomPosts } from "../services/classroomRepository.js";
 const router = Router();
 
 router.get("/", asyncHandler(async (_req, res) => {
-  const posts = (await listClassroomPosts()).map(({ questions, ...post }) => ({ ...post, questionCount: questions?.length || 0 }));
+  const posts = (await listClassroomPosts()).map(({ questions, ...post }) => ({
+    ...post,
+    questionCount: questions?.length || 0,
+    hasQuestions: Boolean(questions?.length),
+    integrity: { mode: post.integrity?.mode || "learning" },
+  }));
   res.set("Cache-Control", "no-store").json({ posts });
 }));
 

@@ -10,6 +10,7 @@ const classroomPostSchema = new mongoose.Schema({
   topic: { type: String, enum: ["waste", "water", "energy", "ewaste", "plastics", "all"], default: "all" },
   url: { type: String, maxlength: 2048 },
   dueAt: Date,
+  integrity: { type: mongoose.Schema.Types.Mixed },
   questions: [{
     _id: false,
     questionId: { type: String, required: true },
