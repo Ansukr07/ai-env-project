@@ -108,6 +108,18 @@ const dashboardTopics = [
   { id: "plastics", label: "Single-use plastics", summary: "Reducing disposable items and choosing alternatives." },
 ];
 
+const demoProctoredAssignment = {
+  postId: "demo-proctored-exam",
+  kind: "assignment",
+  title: "Proctored campus awareness exam",
+  body: "A short demo exam. It opens in fullscreen. Leaving the window, exiting fullscreen, or copying a question is recorded. After 3 warnings the exam is submitted.",
+  topic: "all",
+  teacher: "Demo Teacher",
+  questionCount: 3,
+  hasQuestions: true,
+  proctored: true,
+  demo: true,
+};
 const sampleAssignments = [
   { postId: "sample-waste", title: "Follow an item after use", body: "Choose one common item and map what you think happens after it leaves your hands. Note one question you would ask your campus facilities team.", topic: "waste", teacher: "Example activity", sample: true },
   { postId: "sample-water", title: "Observe a water habit", body: "Notice one everyday use of water for a day. Write down a small change you could try and what information you would need to judge it.", topic: "water", teacher: "Example activity", sample: true },
@@ -210,7 +222,10 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
     void refreshCompletions();
   }
   const publishedAssignments = classroomPosts.filter((post) => post.kind === "assignment");
-  const assignments = publishedAssignments.length ? publishedAssignments : sampleAssignments;
+  const demoFromServer = publishedAssignments.find((post) => post.postId === demoProctoredAssignment.postId);
+  const demoAssignment = { ...demoProctoredAssignment, ...demoFromServer, demo: true, proctored: true, hasQuestions: true };
+  const otherAssignments = publishedAssignments.filter((post) => post.postId !== demoProctoredAssignment.postId);
+  const assignments = [demoAssignment, ...otherAssignments, ...(otherAssignments.length ? [] : sampleAssignments)];
   const announcements = classroomPosts.filter((post) => post.kind === "announcement");
   const teacherResources = classroomPosts.filter((post) => post.kind === "resource" && post.url);
   const completed = savedSessions.filter((session) => session.phase === "complete" && session.results);
@@ -246,7 +261,7 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
           <div><span>Latest final score</span><strong>{latestResult?.scoreAfter == null ? "—" : `${latestResult.scoreAfter}%`}</strong><small>{latestResult ? "A short quiz signal, not a grade" : "Finish an assignment to see this"}</small></div>
           <div><span>Assignments</span><strong>{classroomLoading ? "—" : assignments.length}</strong><small>{publishedAssignments.length ? "Posted by teachers" : "Example activities to explore"}</small></div>
         </section>
-        <section className="dashboard-continue" aria-labelledby="continue-heading"><div><span className="dashboard-panel-icon"><BookOpen size={24} /></span><h2 id="continue-heading">{nextSession ? "Continue your assignment" : "A good place to start"}</h2><p>{nextSession ? `Question ${(nextSession.index ?? 0) + 1} of ${nextSession.total ?? 35} is waiting for you.` : "Explore five campus sustainability topics through a guided 35-question assignment."}</p>{nextSession && <div className="dashboard-progress" role="progressbar" aria-label="Current assignment progress" aria-valuenow={nextSession.index ?? 0} aria-valuemin={0} aria-valuemax={nextSession.total || 35}><span style={{ width: `${currentProgress}%` }} /></div>}<button onClick={() => nextSession ? onResume(nextSession.sessionId) : onStart(aggregateConsent)} disabled={loading}>{loading ? "Opening…" : nextSession ? "Continue learning" : "Start learning"}<ArrowRight size={17} /></button></div><img src="/icon-logo-hero.svg" alt="" /></section>
+        <section className="dashboard-continue" aria-labelledby="continue-heading"><div><span className="dashboard-panel-icon"><BookOpen size={24} /></span><h2 id="continue-heading">{nextSession ? "Continue your assignment" : "A good place to start"}</h2><p>{nextSession ? `Question ${(nextSession.index ?? 0) + 1} of ${nextSession.total ?? 35} is waiting for you.` : "Explore five campus sustainability topics through a guided 35-question assignment."}</p>{nextSession && <div className="dashboard-progress" role="progressbar" aria-label="Current assignment progress" aria-valuenow={nextSession.index ?? 0} aria-valuemin={0} aria-valuemax={nextSession.total || 35}><span style={{ width: `${currentProgress}%` }} /></div>}<button onClick={() => nextSession ? onResume(nextSession.sessionId) : onStart(aggregateConsent)} disabled={loading}>{loading ? "Opening…" : nextSession ? "Continue learning" : "Start learning"}<ArrowRight size={17} /></button><button type="button" onClick={() => { onNavigate("assignments"); openAssignment(demoProctoredAssignment.postId); }}>Take proctored demo exam <ArrowRight size={17} /></button></div><img src="/icon-logo-hero.svg" alt="" /></section>
         <label className="dashboard-consent"><input type="checkbox" checked={aggregateConsent} onChange={(event) => onConsentChange(event.target.checked)} /><span><strong>Optional campus trends:</strong> include this new assignment’s answers in de-identified group results. Your choice does not affect participation or personal results.</span></label>
         <div className="dashboard-overview-links">{dashboardNav.filter(({ page: navPage }) => navPage !== "overview").map(({ page: navPage, label, Icon }) => <button key={navPage} onClick={() => onNavigate(navPage)}><Icon size={19} /><span>{label}</span><ArrowRight size={15} /></button>)}</div>
         </>}
@@ -259,8 +274,8 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
             const done = doneAssignments.includes(assignment.postId);
             const isQuestion = Boolean(assignment.questionCount || assignment.hasQuestions);
             const topicLabel = dashboardTopics.find((topic) => topic.id === assignment.topic)?.label ?? "All topics";
-            const kindLabel = assignment.sample ? "Example" : assignment.proctored ? "Proctored exam" : isQuestion ? "Question assignment" : "Activity";
-            return <article className="dashboard-assignment" key={assignment.postId}><div className="dashboard-assignment-top"><span className="dashboard-assignment-icon"><ClipboardList size={20} /></span><span className="dashboard-assignment-status">{kindLabel}{done ? " · Done" : ""}</span></div><h3>{assignment.title}</h3><p className="dashboard-assignment-meta">{topicLabel}{assignment.dueAt ? ` · Due ${new Date(assignment.dueAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}</p><details><summary>View details</summary><p>{assignment.body}</p><small>{assignment.sample ? "Example activity · not assigned by a teacher" : `Posted by ${assignment.teacher}`}</small></details><button className={done ? "is-done" : ""} onClick={() => isQuestion ? openAssignment(assignment.postId) : toggleAssignment(assignment.postId)}>{isQuestion ? <>{done ? "View results" : "Open questions"} <ArrowRight size={15} /></> : done ? <><Check size={15} /> Mark as not done</> : <>Mark done <ArrowRight size={15} /></>}</button></article>;
+            const kindLabel = assignment.demo ? "Demo · Proctored exam" : assignment.sample ? "Example" : assignment.proctored ? "Proctored exam" : isQuestion ? "Question assignment" : "Activity";
+            return <article className="dashboard-assignment" key={assignment.postId}><div className="dashboard-assignment-top"><span className="dashboard-assignment-icon"><ClipboardList size={20} /></span><span className="dashboard-assignment-status">{kindLabel}{done ? " · Done" : ""}</span></div><h3>{assignment.title}</h3><p className="dashboard-assignment-meta">{topicLabel}{assignment.dueAt ? ` · Due ${new Date(assignment.dueAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}</p><details><summary>View details</summary><p>{assignment.body}</p><small>{assignment.demo ? "Demo exam · fullscreen, one tab, warnings are recorded" : assignment.sample ? "Example activity · not assigned by a teacher" : `Posted by ${assignment.teacher}`}</small></details><button className={done ? "is-done" : ""} onClick={() => isQuestion ? openAssignment(assignment.postId) : toggleAssignment(assignment.postId)}>{isQuestion ? <>{done ? "View results" : "Open questions"} <ArrowRight size={15} /></> : done ? <><Check size={15} /> Mark as not done</> : <>Mark done <ArrowRight size={15} /></>}</button></article>;
           })}</div>
           <p className="dashboard-classroom-foot">{publishedAssignments.length ? "Question assignments are submitted and scored. Activity completion is saved to your account and is not a teacher grade." : "Example activities are for preview only. They are not assigned by a teacher."}</p>
         </section>}
