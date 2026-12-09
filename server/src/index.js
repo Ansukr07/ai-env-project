@@ -6,6 +6,7 @@ import quizRouter from "./routes/quiz.js";
 import adminContentRouter from "./routes/adminContent.js";
 import classroomRouter from "./routes/classroom.js";
 import teacherRouter from "./routes/teacher.js";
+import { adminAiRouter, teacherAiRouter } from "./routes/aiGateway.js";
 import studentRouter from "./routes/student.js";
 import authRouter from "./routes/auth.js";
 import { optionalUser } from "./middleware/auth.js";
@@ -45,7 +46,9 @@ app.use((req, res, next) => {
   res.set("X-Request-ID", req.requestId);
   next();
 });
-app.use(express.json({ limit: "256kb" }));
+const jsonParser = express.json({ limit: "256kb" });
+const materialParser = express.json({ limit: "14mb" });
+app.use((req, res, next) => (req.method === "POST" && req.path === "/api/teacher/materials" ? materialParser(req, res, next) : jsonParser(req, res, next)));
 app.use("/api", noStore);
 let mongoConnection;
 function connectMongo() {
@@ -78,13 +81,16 @@ app.get("/api/ready", asyncHandler(async (_req, res) => {
     mongoConfigured: Boolean(process.env.MONGODB_URI),
     mongoConnected: mongoose.connection.readyState === 1,
     generatorUrl: process.env.GENERATOR_URL || "http://127.0.0.1:8001",
+    aiServiceUrl: process.env.AI_SERVICE_URL || "http://127.0.0.1:8002",
   });
   res.status(result.ready ? 200 : 503).json(result);
 }));
 app.use("/api/quiz", quizRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/classroom", classroomRouter);
+app.use("/api/teacher", teacherAiRouter);
 app.use("/api/teacher", teacherRouter);
+app.use("/api/admin", adminAiRouter);
 app.use("/api/student", studentRouter);
 app.use("/api/admin", adminContentRouter);
 app.use((err, _req, res, _next) => {

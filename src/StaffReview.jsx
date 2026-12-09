@@ -60,6 +60,8 @@ export default function StaffReview({ onExit }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sourceOpen, setSourceOpen] = useState(false);
+  const [materials, setMaterials] = useState([]);
+  const [materialsNote, setMaterialsNote] = useState("");
 
   const pendingCount = pendingTotal;
   useFreshData(() => refresh().catch((reason) => { if (reason.name !== "AbortError") setError(reason.message); }), { enabled: authorized, busy });
@@ -81,6 +83,18 @@ export default function StaffReview({ onExit }) {
     setAuditEvents(auditResponse.events ?? []);
     setCurriculum(metaResponse.curriculum ?? {});
     setClassroomPosts(classroomResponse.posts ?? []);
+    await loadMaterials(activeKey);
+  }
+
+  async function loadMaterials(activeKey = key) {
+    try {
+      const body = await request("/api/admin/ai/uploads?status=pending_review", activeKey);
+      setMaterials(body.uploads ?? []);
+      setMaterialsNote("");
+    } catch (reason) {
+      setMaterials([]);
+      setMaterialsNote(reason.message);
+    }
   }
 
   async function signIn(event) {
@@ -214,7 +228,7 @@ export default function StaffReview({ onExit }) {
     finally { setExportBusy(false); }
   }
 
-  function signOut() { setKey(""); setAuthorized(false); setSources([]); setCandidates([]); setClassroomPosts([]); setPendingTotal(0); setAnalytics(null); setAdaptationReplay(null); setAuditEvents([]); setError(""); setNotice(""); }
+  function signOut() { setKey(""); setAuthorized(false); setSources([]); setCandidates([]); setClassroomPosts([]); setMaterials([]); setMaterialsNote(""); setPendingTotal(0); setAnalytics(null); setAdaptationReplay(null); setAuditEvents([]); setError(""); setNotice(""); }
 
   return (
     <main id="main-content" tabIndex={-1} className="staff-shell page-shell">
@@ -254,6 +268,12 @@ export default function StaffReview({ onExit }) {
               <button className="button button-dark" type="submit" disabled={busy}>Publish to students <ArrowRight size={15} /></button>
             </form>
             <div className="classroom-published-list"><h3>Published posts</h3>{classroomPosts.filter((post) => post.status === "published").length ? classroomPosts.filter((post) => post.status === "published").map((post) => <article key={post.postId}><div><strong>{post.title}</strong><span>{post.kind} · {post.teacher}</span></div><button onClick={() => archivePost(post.postId)} disabled={busy}>Archive</button></article>) : <p>No teacher posts published yet.</p>}</div>
+          </section>
+
+          <section className="staff-section" aria-labelledby="ai-materials-title">
+            <div className="staff-section-heading"><div><h2 id="ai-materials-title">Teacher materials</h2><p>Approve class notes, links, and PDFs before they can be retrieved for grounded questions.</p></div><FileText size={20} /></div>
+            {materialsNote && <p className="staff-alert is-error" role="status">{materialsNote}</p>}
+            {materials.length ? <div className="classroom-published-list">{materials.map((item) => <article key={item.upload_id}><div><strong>{item.original_name || item.source_url || "Untitled material"}</strong><span>{item.kind} · {item.topic || "topic not set"} · {item.teacher_name || item.owner_id}</span><p>{item.extracted_text_preview}</p></div><div><button onClick={() => perform(() => request(`/api/admin/ai/uploads/${encodeURIComponent(item.upload_id)}/approve`, key, { method: "POST" }), "Material approved for retrieval.")} disabled={busy}>Approve</button><button onClick={() => perform(() => request(`/api/admin/ai/uploads/${encodeURIComponent(item.upload_id)}/reject`, key, { method: "POST", body: JSON.stringify({ note: "Does not match the campus topic." }) }), "Material rejected.")} disabled={busy}>Reject</button></div></article>)}</div> : <p>No teacher materials are waiting for review.</p>}
           </section>
 
           <section className="analytics-panel" aria-labelledby="analytics-title">

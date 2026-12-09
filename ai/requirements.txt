@@ -1,0 +1,16 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+httpx==0.28.1
+pydantic==2.10.5
+pydantic-settings==2.7.1
+openai==1.59.6
+langgraph==0.2.62
+chromadb==0.5.23
+onnxruntime==1.20.1
+rank-bm25==0.2.2
+numpy==1.26.4
+pypdf==5.1.0
+beautifulsoup4==4.12.3
+langdetect==1.0.9
+tiktoken==0.8.0
+python-multipart==0.0.20
