@@ -34,6 +34,7 @@ const sessionRetentionDays = configuredRetentionDays();
 const demoAccounts = [
   ["student", "Demo Student", process.env.DEMO_STUDENT_EMAIL, process.env.DEMO_STUDENT_PASSWORD],
   ["teacher", "Demo Teacher", process.env.DEMO_TEACHER_EMAIL, process.env.DEMO_TEACHER_PASSWORD],
+  ["staff", "Demo Admin", process.env.DEMO_STAFF_EMAIL, process.env.DEMO_STAFF_PASSWORD],
 ];
 
 async function seedLocalDemoAccounts() {
