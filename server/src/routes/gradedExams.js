@@ -9,8 +9,8 @@ import { GradedAttempt } from "../models/GradedAttempt.js";
 import { User } from "../models/User.js";
 
 const router = Router();
-const incidentKinds = new Set(["visibility-hidden", "focus-lost", "fullscreen-exit", "copy-attempt", "paste-attempt", "context-menu", "reconnect"]);
-const warningKinds = new Set(["visibility-hidden", "focus-lost", "fullscreen-exit", "copy-attempt", "paste-attempt", "context-menu"]);
+const incidentKinds = new Set(["visibility-hidden", "focus-lost", "fullscreen-exit", "copy-attempt", "paste-attempt", "context-menu", "reconnect", "camera-covered", "screenshot-attempt", "screen-capture-attempt", "print-attempt"]);
+const warningKinds = new Set(["visibility-hidden", "focus-lost", "fullscreen-exit", "copy-attempt", "paste-attempt", "context-menu", "camera-covered", "screenshot-attempt", "screen-capture-attempt", "print-attempt"]);
 const noStore = (_req, res, next) => { res.set("Cache-Control", "no-store"); next(); };
 export function requireExamOrigin(req, res, next) {
   if (req.method === "GET" || req.method === "HEAD") return next();

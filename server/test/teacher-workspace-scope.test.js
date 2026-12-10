@@ -27,4 +27,13 @@ test("teacher workspace returns only owned posts and avoids invented local submi
   assert.equal(workspace.posts[0].submissionCount, null);
   assert.equal(workspace.posts[0].averageScorePercent, null);
   assert.equal(workspace.posts[0].minimumAggregateSubmissions, 10);
+
+  const reports = await fetch(`http://127.0.0.1:${server.address().port}/api/teacher/reports`);
+  assert.equal(reports.status, 200);
+  const body = await reports.json();
+  assert.deepEqual(body.assignments.map((item) => item.postId), [ownPostId]);
+  assert.equal(body.assignments[0].title, "Waste quiz");
+  assert.deepEqual(body.assignments[0].attempts, []);
+  assert.deepEqual(body.exams, []);
+  assert.equal(JSON.stringify(body).includes(otherPostId), false);
 });

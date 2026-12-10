@@ -38,6 +38,10 @@ test("integrity score ignores short focus loss and reveal gate follows policy", 
   assert.equal(recorded.summary.focusLossCount, 1);
   assert.equal(recorded.summary.score, 91);
   assert.equal(recorded.summary.warningCount, 2);
+  const covered = recordIntegrityEvents([], [{ code: "camera_covered" }, { code: "screenshot_attempt" }], { maxWarnings: 5 });
+  assert.equal(covered.summary.cameraCoveredCount, 1);
+  assert.equal(covered.summary.captureAttemptCount, 1);
+  assert.equal(covered.summary.warningCount, 2);
   assert.deepEqual(normalizeIntegrity(undefined).mode, "learning");
   assert.equal(normalizeIntegrity({ mode: "nope" }), null);
   assert.equal(answersRevealed({ integrity: { mode: "learning", revealAnswers: "immediate" } }), true);

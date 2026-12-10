@@ -1068,7 +1068,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .assignment-session-review span { color: #5b783b; font-size: 11px; font-weight: 700; }
 .assignment-session-review h2 { margin: 6px 0; font-size: 15px; }
 .assignment-session-review p, .assignment-session-review small { display: block; margin: 4px 0; color: #555; font-size: 12px; line-height: 1.55; }
-.exam-shell { position: fixed; inset: 0; z-index: 30; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #eef2e8; color: #172114; }
+.exam-shell { position: fixed; inset: 0; z-index: 30; display: grid; grid-template-rows: auto minmax(0, 1fr); background: #eef2e8; color: #172114; user-select: none; }
+@media print { .exam-shell, .exam-camera-pip { display: none !important; } }
 .exam-topbar { display: flex; align-items: center; gap: 18px; padding: 12px 18px; background: #1c2b17; color: #f6f8f2; }
 .exam-topbar p { margin: 0; color: #c9e0a8; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .exam-topbar strong { display: block; font-size: 16px; }
@@ -1086,7 +1087,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .exam-main-bar button.is-on { border-color: #6d4ed6; background: #f3efff; color: #4c3299; }
 .exam-main h1 { max-width: 40ch; margin: 18px 0; font-size: clamp(26px, 3vw, 36px); line-height: 1.2; }
 .exam-watermark { position: absolute; inset: 22% 8% auto; color: rgba(28, 43, 23, .12); font-size: 28px; font-weight: 800; transform: rotate(-16deg); pointer-events: none; user-select: none; }
-.exam-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; padding-top: 18px; border-top: 1px solid #e1e6da; }
+.exam-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 8px; padding-top: 18px; border-top: 1px solid #e1e6da; position: relative; z-index: 1; }
+.exam-nav-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.exam-nav button, .exam-main-bar button, .exam-palette > button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.exam-nav button:disabled, .exam-main-bar button:disabled, .exam-palette > button:disabled, .exam-end:disabled { opacity: .45; cursor: not-allowed; }
+.exam-nav .exam-next { min-height: 42px; padding: 0 16px; border: 0; background: #1c2b17; color: #fff; }
+.exam-nav .exam-next:hover:not(:disabled) { background: #314820; }
+.exam-palette > button.exam-ack { width: 100%; margin-top: 8px; }
+.exam-main .assignment-session-options { position: relative; z-index: 1; }
+.exam-palette .graded-exam-media { max-width: none; margin: 0 0 14px; }
+.exam-palette .graded-exam-media video { max-height: 120px; }
 .exam-palette { overflow: auto; padding: 18px; border-left: 1px solid #d7dece; background: #fff; }
 .exam-palette h2 { margin: 0 0 6px; font-size: 16px; }
 .exam-palette p { margin: 0 0 14px; color: #5d6b54; font-size: 12px; }
@@ -1151,7 +1161,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .graded-exam-media-active { margin: 0 0 12px; }
 .graded-exam-presence { padding: 9px 11px; border-radius: 4px; background: #fff8e8; color: #5c471f; }
 .graded-exam-presence.is-present { background: #e9f5e5; color: #2f5a2b; }
-.graded-exam-presence span { display: block; margin-top: 4px; font-size: 11px; }
+.graded-exam-presence.is-not-visible { background: #ffe4d8; color: #8a2e18; }
+.attempt-report-block { display: grid; gap: 14px; margin-top: 22px; }
+.attempt-report-block h3 { margin: 0; font-size: 18px; }
+.attempt-report-block article { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid #e2e6dc; }
+.attempt-report-block header { display: grid; gap: 4px; }
+.attempt-report-block header span, .attempt-report-answers p { color: #596358; font-size: 13px; }
+.attempt-report-block details { padding: 8px 0 8px 8px; border-left: 3px solid #d7dece; }
+.attempt-report-block summary { display: flex; flex-wrap: wrap; gap: 10px 16px; cursor: pointer; font-size: 13px; }
+.attempt-report-answers { margin: 8px 0 0; padding-left: 18px; }
+.attempt-report-answers li { margin: 8px 0; }
+.attempt-report-events { margin: 8px 0 0; padding-left: 18px; color: #6b3c18; font-size: 12px; }
+.dashboard-section-heading button { min-height: 34px; padding: 0 12px; border: 1px solid #314820; border-radius: 4px; background: #fff; color: #314820; cursor: pointer; font: inherit; font-weight: 700; }
 .graded-exam-saved { margin: 16px 0 0; color: #355520; font-size: 12px; font-weight: 700; }
 .graded-exam-caution { padding: 12px 14px; border-radius: 5px; background: #fff3e6; color: #6b3c18; font-size: 12px; line-height: 1.5; }
 .graded-exam-review-list { display: grid; gap: 15px; margin: 20px 0; }
