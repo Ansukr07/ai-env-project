@@ -14,7 +14,7 @@ from uuid import uuid4
 from langgraph.graph import END, START, StateGraph
 
 from ..llm import LLMClient, LLMRateLimited
-from ..prompts import generation_messages
+from ..prompts import QUIZ_OUTPUT_TOKENS, QUIZ_PROMPT_VERSION, generation_messages, quiz_generation_messages
 from ..retrieval import HybridRetriever
 from ..curriculum import Topic
 from ..schemas import (
@@ -24,7 +24,7 @@ from ..schemas import (
     ValidationReport,
 )
 from ..store import QuestionCacheStore
-from ..validators import QuestionDraft, normalize_question_payload, run_validators
+from ..validators import QuestionDraft, QuizDraft, normalize_question_payload, run_validators
 
 logger = logging.getLogger("ecogyaan.ai.generation")
 
@@ -129,6 +129,144 @@ def _select_note_chunks(topic: str, notes: str, query: str | None) -> list[Retri
     ))
     selected = [parts[0], *ranked[:1]]
     return sorted(selected, key=lambda chunk: int(chunk.chunk_id.rsplit("-", 1)[1]))
+
+
+def _coerce_level(value) -> int | None:
+    if isinstance(value, int) and value in (1, 2, 3):
+        return value
+    if isinstance(value, str):
+        mapped = {
+            "1": 1, "2": 2, "3": 3,
+            "remember": 1, "understand": 2, "apply": 3,
+        }.get(value.strip().lower())
+        if mapped is not None:
+            return mapped
+    return None
+
+
+def _prompt_chunks(per_level: dict[int, list[RetrievedChunk]], note_chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """Share one short context across the three levels."""
+    selected = list(note_chunks[:2])
+    seen = {chunk.chunk_id for chunk in selected}
+    for level in (1, 2, 3):
+        for chunk in per_level.get(level, []):
+            if chunk.chunk_id in seen or chunk.chunk_id.startswith("teacher-notes"):
+                continue
+            selected.append(chunk)
+            seen.add(chunk.chunk_id)
+            if sum(1 for item in selected if not item.chunk_id.startswith("teacher-notes")) >= 3:
+                return selected
+    return selected
+
+
+def generate_quiz_batch(
+    retriever: HybridRetriever,
+    llm: LLMClient,
+    *,
+    topic: str,
+    scope: str,
+    owner_id: str | None,
+    notes: str,
+    seed_questions: list[dict],
+    k: int,
+    query: str | None,
+) -> list[dict]:
+    """Write all three Bloom items with one provider call.
+
+    Groq counts reserved output tokens against an 8,000 token minute budget.
+    Three writing calls plus three answer checks do not fit. Schema, citation,
+    Bloom, and duplicate checks still run locally.
+    """
+    notes_text = "\n\n".join(
+        part for part in [notes.strip(), *[str(item.get("notes") or "").strip() for item in seed_questions]] if part
+    )
+    note_chunks = _select_note_chunks(topic, notes_text, query)
+    per_level: dict[int, list[RetrievedChunk]] = {}
+    for level in (1, 2, 3):
+        chunks, _count = retriever.retrieve_chunks(
+            topic=topic,
+            level=level,
+            scope=scope,
+            owner_id=owner_id,
+            query=query,
+            k=k,
+        )
+        per_level[level] = [*chunks, *note_chunks]
+    prompt_chunks = _prompt_chunks(per_level, note_chunks)
+    recent = [str(item.get("prompt") or "").strip() for item in seed_questions if str(item.get("prompt") or "").strip()]
+    if not prompt_chunks:
+        return [
+            {
+                "level": level,
+                "question": None,
+                "error": "No approved textbook passages or teacher notes were available for this topic and level.",
+            }
+            for level in (1, 2, 3)
+        ]
+    try:
+        draft = llm.invoke_json(
+            quiz_generation_messages(
+                topic=topic,
+                chunks=prompt_chunks,
+                recent_stems=recent,
+                seed_questions=seed_questions,
+            ),
+            QuizDraft,
+            max_tokens=QUIZ_OUTPUT_TOKENS,
+        )
+    except Exception as exc:
+        logger.warning("quiz_generation_failed error=%s", type(exc).__name__)
+        return [
+            {"level": level, "question": None, "error": f"Generation failed: {type(exc).__name__}"}
+            for level in (1, 2, 3)
+        ]
+
+    used: set[int] = set()
+    drafted: dict[int, QuestionDraft] = {}
+    for index, item in enumerate(draft.questions[:3]):
+        level = _coerce_level(item.bloom_level)
+        if level is None or level in used:
+            level = next((candidate for candidate in (1, 2, 3) if candidate not in used), None)
+        if level is None:
+            continue
+        used.add(level)
+        drafted[level] = item
+
+    results = []
+    for level in (1, 2, 3):
+        item = drafted.get(level)
+        if item is None:
+            results.append({"level": level, "question": None, "error": "The model did not return this Bloom level."})
+            continue
+        try:
+            question = normalize_question_payload(item.model_dump(), topic=topic, level=level)
+        except Exception as exc:
+            logger.warning("quiz_item_invalid level=%s error=%s", level, type(exc).__name__)
+            results.append({"level": level, "question": None, "error": f"Generation failed: {type(exc).__name__}"})
+            continue
+        validation = run_validators(
+            question,
+            chunks=per_level.get(level) or prompt_chunks,
+            target_level=level,
+            recent_stems=recent,
+            llm=llm,
+            fast_mode=True,
+        )
+        if not validation.passed:
+            results.append({
+                "level": level,
+                "question": None,
+                "error": validation.errors[0] if validation.errors else "Question generation failed validation.",
+            })
+            continue
+        question = question.model_copy(update={
+            "question_id": f"gen-{uuid4().hex[:12]}",
+            "model": llm.model_name,
+            "prompt_version": QUIZ_PROMPT_VERSION,
+        })
+        recent.append(question.stem)
+        results.append({"level": level, "question": question, "error": None})
+    return results
 
 
 def build_generation_graph(

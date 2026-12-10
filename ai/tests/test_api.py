@@ -166,6 +166,27 @@ def test_generate_quiz_uses_notes_without_writing_them_to_chroma(client) -> None
     assert all(item["question"]["chunk_ids"] == ["teacher-notes-1"] for item in data["questions"])
     assert {item["question"]["bloom_level"] for item in data["questions"]} == {1, 2, 3}
     assert client.app.state.chunk_store.count() == 0
+    assert data["questions"][0]["question"]["prompt_version"] == "bloom-question-v6"
+
+
+def test_generate_quiz_uses_one_model_call(client) -> None:
+    calls = []
+    llm = client.app.state.llm
+    original = llm.invoke_json
+
+    def wrapped(*args, **kwargs):
+        calls.append(kwargs.get("max_tokens"))
+        return original(*args, **kwargs)
+
+    llm.invoke_json = wrapped
+    notes = (
+        "Clean cardboard belongs in the paper recycling bin. "
+        "Food residue contaminates paper recycling, so scrape food into the compost bin first."
+    )
+    response = client.post("/generate-quiz", json={"topic": "waste", "notes": notes})
+    assert response.status_code == 200
+    assert [item["status"] for item in response.json()["questions"]] == ["validated", "validated", "validated"]
+    assert calls == [900]
 
 
 def test_teacher_can_extract_scanned_pdf_for_bloom_notes_without_ingesting_it(client) -> None:

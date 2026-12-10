@@ -26,6 +26,7 @@ from app.validators import (
     GroundingJudgement,
     LevelJudgement,
     QuestionDraft,
+    QuizDraft,
 )
 
 
@@ -57,6 +58,34 @@ class FakeLLM:
     model_name = "fake-qwen3.8-27b"
 
     def invoke_json(self, messages, schema, temperature=None, max_tokens=None):
+        if schema is QuizDraft:
+            user = messages[-1]["content"] if messages else ""
+            chunk_match = re.search(r"\[([A-Za-z0-9_.:-]+)\]", user)
+            chunk_id = chunk_match.group(1) if chunk_match else "waste:1"
+            stems = {
+                1: "Which of the following bins should clean cardboard go into?",
+                2: "Why does food residue change how cardboard is sorted?",
+                3: "You notice sauce on a cardboard tray. What should you do next?",
+            }
+            return QuizDraft(questions=[
+                QuestionDraft(
+                    topic="waste",
+                    bloom_level=level,
+                    stem=stem,
+                    options=["Paper recycling", "General waste", "Compost", "E-waste"],
+                    correct=0,
+                    rationale="The source says clean cardboard belongs in the paper recycling bin.",
+                    distractor_misconceptions=[
+                        None,
+                        "nearest-bin-is-correct",
+                        "residue-does-not-affect-recycling",
+                        "small-electronics-belong-in-mixed-recycling",
+                    ],
+                    chunk_ids=[chunk_id],
+                    supporting_quote="Clean cardboard belongs in the paper recycling bin.",
+                )
+                for level, stem in stems.items()
+            ])
         if schema is QuestionDraft:
             user = messages[-1]["content"] if messages else ""
             level_match = re.search(r"Target Bloom level: (\d)", user)
