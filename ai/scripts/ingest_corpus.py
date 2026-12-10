@@ -57,7 +57,7 @@ def main() -> int:
     for pdf in pdfs:
         print(f"Reading {pdf.name} ...")
         try:
-            document = extract_pdf(pdf.read_bytes(), ocr_enabled=settings.ocr_enabled)
+            document = extract_pdf(pdf.read_bytes(), ocr_enabled=settings.corpus_ocr_enabled)
         except Exception as exc:
             print(f"  skipped: {type(exc).__name__}: {exc}")
             continue

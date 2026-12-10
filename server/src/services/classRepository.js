@@ -23,6 +23,10 @@ export async function listTeacherClasses(ownerId) {
   return connected() ? CampusClass.find({ ownerId }).sort({ createdAt: -1 }).lean() : [...memoryClasses.values()].filter((item) => item.ownerId === ownerId).sort((a, b) => b.createdAt - a.createdAt);
 }
 
+export async function listCampusClasses() {
+  return connected() ? CampusClass.find({}).sort({ createdAt: -1 }).lean() : [...memoryClasses.values()].sort((a, b) => b.createdAt - a.createdAt);
+}
+
 export async function listStudentClasses(userId) {
   if (connected()) {
     const memberships = await ClassEnrollment.find({ userId }).lean();

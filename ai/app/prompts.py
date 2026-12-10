@@ -79,6 +79,11 @@ Target Bloom level: {level} — {level_label}
 Level rule: {LEVEL_INSTRUCTIONS.get(level, LEVEL_INSTRUCTIONS[1])}
 
 Use ONLY the chunks below. One concept per question. Exactly four options. Exactly one defensible correct answer.
+Return exactly these JSON fields: "stem" (question text), "options" (array of four strings),
+"correct" (zero-based integer 0-3), "rationale" (why that option is correct),
+"bloom_level" (integer {level}), "distractor_misconceptions" (array of four strings or nulls),
+"chunk_ids" (array of cited chunk ids), and "supporting_quote" (verbatim source text).
+Keep the stem and options concise. The rationale must explain the answer in at least one sentence.
 Distractors must be plausible and tied to the allowed misconception tags where they fit; put null for the correct option.
 The supporting_quote must be copied verbatim from one of the cited chunks.
 Do not invent campus rules, numbers, dates, or policies that are not in the chunks.
@@ -154,6 +159,8 @@ Cited chunks:
 
 Decide whether the correct answer is entailed by the cited chunks and whether the supporting quote is actually present.
 If the item depends on an unsupported fact, return entailed=false.
+Return JSON fields exactly: "entailed" (boolean), "quote_present" (boolean),
+"score" (number from 0 to 1), and "reason" (short string).
 """
     return [
         {"role": "system", "content": GROUNDING_SYSTEM},
@@ -168,7 +175,8 @@ def blind_solve_messages(question) -> list[dict[str, str]]:
 Options:
 {format_options(question.options)}
 
-Choose the single best option. Return its zero-based index and a short reason.
+Choose the single best option. Return JSON fields exactly: "answer_index"
+(zero-based integer from 0 to 3) and "reason" (short string).
 """
     return [
         {"role": "system", "content": BLIND_SOLVE_SYSTEM},
@@ -188,7 +196,7 @@ Question stem:
 Options:
 {format_options(question.options)}
 
-Return the level and a short reason.
+Return JSON fields exactly: "level" (integer 1, 2, or 3) and "reason" (short string).
 """
     return [
         {"role": "system", "content": LEVEL_JUDGE_SYSTEM},

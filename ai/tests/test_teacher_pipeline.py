@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 
 import pytest
+from pypdf import PdfWriter
 
 from app.curriculum import Topic
 from app.schemas import TeacherUploadRequest
@@ -10,6 +12,7 @@ from app.teacher_pipeline.chunking import chunk_text
 from app.teacher_pipeline.extraction import (
     EICAR_SIGNATURE,
     UploadValidationError,
+    extract_pdf,
     fetch_url_text,
     scan_bytes,
 )
@@ -132,6 +135,26 @@ def test_malware_signature_is_rejected() -> None:
     result = scan_bytes(EICAR_SIGNATURE, filename="test.txt")
     assert result.clean is False
     assert result.findings
+
+
+def test_scanned_pdf_pages_are_ocr_read_when_enabled(monkeypatch) -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.add_blank_page(width=612, height=792)
+    stream = BytesIO()
+    writer.write(stream)
+    seen = []
+
+    def read_page(_content, page_number):
+        seen.append(page_number)
+        return f"Waste sorting guidance from scanned page {page_number}."
+
+    monkeypatch.setattr("app.teacher_pipeline.extraction._ocr_pdf_page", read_page)
+    document = extract_pdf(stream.getvalue(), ocr_enabled=True)
+    assert document.pages == 2
+    assert seen == [1, 2]
+    assert "scanned page 1" in document.text
+    assert "scanned page 2" in document.text
 
 
 def test_url_fetch_blocks_private_hosts() -> None:

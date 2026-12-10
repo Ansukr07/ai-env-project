@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Sequence
 
 from pydantic import BaseModel, Field
@@ -151,7 +152,7 @@ def validate_grounding(
     if not llm.available:
         return deterministic
     try:
-        judgement = llm.invoke_json(grounding_messages(question, cited), GroundingJudgement)
+        judgement = llm.invoke_json(grounding_messages(question, cited), GroundingJudgement, max_tokens=250)
     except LLMUnavailable:
         return deterministic
     passed = deterministic.passed and judgement.entailed and judgement.quote_present
@@ -164,7 +165,7 @@ def validate_blind_solve(question: GeneratedQuestion, llm: LLMClient) -> Validat
     if not llm.available:
         return _skipped("Blind-solve validation requires a configured LLM.")
     try:
-        judgement = llm.invoke_json(blind_solve_messages(question), BlindSolveJudgement)
+        judgement = llm.invoke_json(blind_solve_messages(question), BlindSolveJudgement, max_tokens=250)
     except LLMUnavailable as exc:
         return _skipped(f"Blind-solve validator unavailable: {exc}")
     passed = judgement.answer_index == question.correct
@@ -186,7 +187,7 @@ def _deterministic_level(question: GeneratedQuestion) -> int:
 def validate_level(question: GeneratedQuestion, target_level: int, llm: LLMClient) -> ValidationResult:
     if llm.available:
         try:
-            judgement = llm.invoke_json(level_judge_messages(question), LevelJudgement)
+            judgement = llm.invoke_json(level_judge_messages(question), LevelJudgement, max_tokens=250)
             passed = judgement.level == target_level
             return ValidationResult(
                 passed=passed,
@@ -233,8 +234,9 @@ def run_validators(
     target_level: int,
     recent_stems: Sequence[str],
     llm: LLMClient,
+    fast_mode: bool = False,
 ) -> ValidationReport:
-    """Run validators in the documented order and stop at the first failure."""
+    """Report the first failed check in policy order; overlap independent model checks."""
     schema_check = validate_schema(question, target_level)
     if not schema_check.passed:
         reason = "Skipped because schema validation failed."
@@ -248,7 +250,26 @@ def run_validators(
             errors=[f"schema: {schema_check.reason}"],
         )
 
-    grounding = validate_grounding(question, chunks, llm)
+    if fast_mode:
+        # Teacher-reviewed quizzes keep source/shape checks and an independent
+        # blind answer check while avoiding extra judge calls on a tight quota.
+        cited = [chunk for chunk in chunks if chunk.chunk_id in set(question.chunk_ids)]
+        grounding = deterministic_grounding(question, cited)
+        blind_result = validate_blind_solve(question, llm)
+        judged = _deterministic_level(question)
+        level_result = ValidationResult(
+            passed=judged == target_level,
+            score=1.0 if judged == target_level else 0.0,
+            reason=f"heuristic_level={judged} target={target_level}",
+        )
+    else:
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            grounding_future = executor.submit(validate_grounding, question, chunks, llm)
+            blind_future = executor.submit(validate_blind_solve, question, llm)
+            level_future = executor.submit(validate_level, question, target_level, llm)
+            grounding = grounding_future.result()
+            blind_result = blind_future.result()
+            level_result = level_future.result()
     if not grounding.passed:
         reason = "Skipped because grounding validation failed."
         return ValidationReport(
@@ -261,7 +282,7 @@ def run_validators(
             errors=[f"grounding: {grounding.reason}"],
         )
 
-    blind_solve = validate_blind_solve(question, llm)
+    blind_solve = blind_result
     if not blind_solve.passed:
         reason = "Skipped because blind-solve validation failed."
         return ValidationReport(
@@ -274,7 +295,7 @@ def run_validators(
             errors=[f"blind_solve: {blind_solve.reason}"],
         )
 
-    level = validate_level(question, target_level, llm)
+    level = level_result
     if not level.passed:
         reason = "Skipped because level validation failed."
         return ValidationReport(

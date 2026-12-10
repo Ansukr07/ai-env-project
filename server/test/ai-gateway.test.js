@@ -70,6 +70,30 @@ test("material payloads stay inside the teacher upload contract", () => {
   assert.equal(pdf.topic, "water");
 });
 
+test("teacher Bloom PDF extraction forwards only the signed-in teacher and returns editable text", async (t) => {
+  const previous = globalThis.fetch;
+  let forwarded;
+  globalThis.fetch = fetchRouting(previous, async (url, options) => {
+    forwarded = { url: String(url), options };
+    return { ok: true, json: async () => ({ text: "Waste sorting notes from a scanned PDF.", pages: 1, truncated: false }) };
+  });
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { req.user = { userId: "teacher-7", role: "teacher" }; next(); });
+  app.use("/api/teacher", teacherAiRouter);
+  const server = app.listen(0);
+  t.after(() => { server.close(); globalThis.fetch = previous; });
+  await new Promise((resolve) => server.once("listening", resolve));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/teacher/quizzes/extract-pdf`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Teacher-Id": "spoofed" },
+    body: JSON.stringify({ kind: "pdf", filename: "notes.pdf", content_base64: "YQ==" }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(forwarded.url.endsWith("/teacher/extract-pdf"), true);
+  assert.equal(forwarded.options.headers["X-Teacher-Id"], "teacher-7");
+  assert.match((await response.json()).text, /Waste sorting/);
+});
+
 test("teacher Bloom quiz generation asks the AI service and keeps textbook chunks off the response", async (t) => {
   const previous = globalThis.fetch;
   let forwarded;

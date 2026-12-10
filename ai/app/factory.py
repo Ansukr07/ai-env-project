@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -44,6 +45,16 @@ from .schemas import (
 )
 from .store import AuditLog, ChromaChunkStore, QuestionCacheStore, UploadStore
 from .teacher_pipeline import TeacherPipeline
+from .teacher_pipeline.extraction import (
+    ExtractionError,
+    UploadValidationError,
+    clean_text,
+    decode_base64,
+    extract_pdf,
+    scan_bytes,
+    validate_upload,
+)
+from .validators import validate_dedupe
 from .weakness_analyzer import analyze_weaknesses
 
 logger = logging.getLogger("ecogyaan.ai.api")
@@ -206,7 +217,7 @@ def create_app(
         recent = [item.prompt.strip() for item in request.seed_questions if item.prompt.strip()]
         questions: list[QuizLevelResult] = []
         seeds = [item.model_dump() for item in request.seed_questions]
-        for level in (1, 2, 3):
+        def generate_level(level: int) -> dict:
             state = initial_generation_state(
                 topic=request.topic.value,
                 level=level,
@@ -217,23 +228,33 @@ def create_app(
                 recent_stems=list(recent),
                 notes=request.notes,
                 seed_questions=seeds,
+                fast_validation=True,
             )
-            try:
-                result = generation_graph.invoke(state)
-            except Exception as exc:
-                logger.exception("generation_quiz_level_failed level=%s", level)
-                questions.append(QuizLevelResult(level=level, status="rejected", error=type(exc).__name__))
-                continue
-            question = result.get("question") if result.get("status") == "validated" else None
-            if question is not None:
-                recent.append(question.stem)
-                questions.append(QuizLevelResult(level=level, status="validated", question=question))
-            else:
-                questions.append(QuizLevelResult(
-                    level=level,
-                    status="rejected",
-                    error=result.get("error") or "Question generation failed validation.",
-                ))
+            return generation_graph.invoke(state)
+
+        # The levels have independent retrieval and model calls. Keep the
+        # response ordered while overlapping the slow provider requests.
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            futures = {level: executor.submit(generate_level, level) for level in (1, 2, 3)}
+            for level, future in futures.items():
+                try:
+                    result = future.result()
+                except Exception as exc:
+                    logger.exception("generation_quiz_level_failed level=%s", level)
+                    questions.append(QuizLevelResult(level=level, status="rejected", error=type(exc).__name__))
+                    continue
+                question = result.get("question") if result.get("status") == "validated" else None
+                if question is not None and not validate_dedupe(question.stem, recent).passed:
+                    questions.append(QuizLevelResult(level=level, status="rejected", error="Question is too similar to another question in this quiz."))
+                elif question is not None:
+                    recent.append(question.stem)
+                    questions.append(QuizLevelResult(level=level, status="validated", question=question))
+                else:
+                    questions.append(QuizLevelResult(
+                        level=level,
+                        status="rejected",
+                        error=result.get("error") or "Question generation failed validation.",
+                    ))
         return GenerateQuizResponse(topic=request.topic.value, questions=questions)
 
     @app.post("/advise", response_model=AdviseResponse)
@@ -316,6 +337,35 @@ def create_app(
                 },
             )
         return record
+
+    @app.post("/teacher/extract-pdf")
+    def extract_teacher_pdf(
+        request: TeacherUploadRequest,
+        owner_id: str = Header(..., alias="X-Teacher-Id"),
+    ) -> dict:
+        if request.kind != "pdf" or not owner_id.strip():
+            raise HTTPException(status_code=400, detail="Choose a PDF while signed in as a teacher.")
+        try:
+            content = decode_base64(request.content_base64 or "")
+            validate_upload(
+                kind="pdf",
+                filename=request.filename,
+                mime_type=request.mime_type,
+                size_bytes=len(content),
+                max_bytes=settings.teacher_upload_max_bytes,
+            )
+            scan = scan_bytes(content, filename=request.filename, clamav_host=settings.clamav_host, clamav_port=settings.clamav_port)
+            if not scan.clean:
+                raise UploadValidationError("The PDF could not be accepted for extraction.")
+            document = extract_pdf(content, ocr_enabled=settings.ocr_enabled)
+            text = clean_text(document.text)
+            if len(text) < 40:
+                raise ExtractionError("The PDF did not contain enough readable text. Try a clearer scan.")
+        except (UploadValidationError, ExtractionError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if len(text) > 200000:
+            raise HTTPException(status_code=400, detail="The PDF contains more than 200,000 characters. Choose a shorter document.")
+        return {"text": text, "pages": document.pages, "truncated": False}
 
     @app.get("/teacher/uploads", response_model=list[TeacherUploadRecord])
     def teacher_uploads(

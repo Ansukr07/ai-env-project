@@ -2,7 +2,7 @@
 
 This file is for coding agents changing the generative and adaptive parts of EcoGyaan, the campus environmental-awareness quiz. Read it before editing `generator/`, `server/src/services/adaptive.js`, candidate review, or weak-area evaluation.
 
-The product is a voluntary learning assessment: fifteen balanced baseline items, five adaptive practice items, then fifteen post-check items. It is not a remotely proctored exam. There is no webcam, screen capture, browser lockdown, identity proofing, keystroke or mouse biometrics, or cheating classifier. Do not add those. “Security” in this subsystem means keeping questions trustworthy, answer keys private, student results de-identified, and model output unable to publish itself.
+The product is a voluntary learning assessment: fifteen balanced baseline items, five adaptive practice items, then fifteen post-check items. Separate graded exams may use the owner-approved proctoring flow: camera and microphone presence checks, fullscreen, screenshot/screen-share shortcut blocking where browsers support it, and same-site tab/focus signals. Clearly disclose checks, keep camera analysis local without media recording or upload, and describe tab/focus events as review signals rather than proof of misconduct. Do not add identity proofing or keystroke/mouse biometrics.
 
 ## What is actually intelligent
 
@@ -73,7 +73,7 @@ Staff analytics (`server/src/services/analytics.js`, `evaluationExport.js`) incl
 - Do not call the LLM from the quiz answer path. Generation is a teacher request to the Bloom service. Publishing a class quiz is a separate teacher action. Live scoring reads the saved answer key and does not call the model.
 - Do not log provider credentials, prompts, or source excerpts.
 - Do not treat baseline weak-area labels as grades, compliance, or proof of learning. Copy in the client already says the forms are not psychometrically validated; keep that caveat if you change results UI.
-- Do not add remote-proctoring, surveillance, or cheating-detection models. Identity for a real campus pilot is an institutional account decision (teacher role is self-selected today), not a vision model.
+- Graded exams use owner-approved camera/microphone checks, fullscreen, capture-key restrictions, and same-site tab/focus signals. Explain browser limits and privacy behavior. Review signals require human context and are not by themselves proof of misconduct. Camera checks stay local and never record or upload media. Do not add identity proofing or keystroke/mouse biometrics.
 - Bump `PROMPT_VERSION` when the generation prompt or schema changes, and `ADAPTATION_POLICY_VERSION` when selection or scoring rules change. Keep item versions content-addressed via `server/src/services/questionVersion.js`.
 
 ## Checks

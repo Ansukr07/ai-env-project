@@ -56,7 +56,7 @@ class FakeLLM:
     provider_configured = True
     model_name = "fake-qwen3.8-27b"
 
-    def invoke_json(self, messages, schema, temperature=None):
+    def invoke_json(self, messages, schema, temperature=None, max_tokens=None):
         if schema is QuestionDraft:
             user = messages[-1]["content"] if messages else ""
             level_match = re.search(r"Target Bloom level: (\d)", user)

@@ -16,6 +16,8 @@ dependencies = [
   "rank-bm25==0.2.2",
   "numpy==1.26.4",
   "pypdf==5.1.0",
+  "pytesseract==0.3.13",
+  "pdf2image==1.17.0",
   "beautifulsoup4==4.12.3",
   "langdetect==1.0.9",
   "tiktoken==0.8.0",

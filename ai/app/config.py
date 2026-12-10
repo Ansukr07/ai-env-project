@@ -34,7 +34,8 @@ class Settings(BaseSettings):
 
     teacher_upload_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
     teacher_content_ttl_days: int = Field(default=365, ge=1, le=3650)
-    ocr_enabled: bool = False
+    ocr_enabled: bool = True
+    corpus_ocr_enabled: bool = False
     clamav_host: str | None = None
     clamav_port: int = 3310
 

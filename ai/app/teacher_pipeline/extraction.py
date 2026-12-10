@@ -117,22 +117,27 @@ def extract_pdf(content: bytes, *, ocr_enabled: bool = False) -> ExtractedDocume
             pages.append(page.extract_text() or "")
     except Exception as exc:
         raise ExtractionError("The PDF text layer could not be read.") from exc
+    if ocr_enabled:
+        for index, page_text in enumerate(pages):
+            if len(page_text.strip()) < 50:
+                pages[index] = _ocr_pdf_page(content, index + 1) or page_text
     text = "\n\n".join(pages).strip()
-    if len(text) < 50 and ocr_enabled:
-        text = _ocr_pdf(content)
     if not text.strip():
         raise ExtractionError("The PDF has no extractable text layer. Enable OCR or upload a text file.")
     return ExtractedDocument(text=text, pages=len(pages))
 
 
-def _ocr_pdf(content: bytes) -> str:
+def _ocr_pdf_page(content: bytes, page_number: int) -> str:
     try:
         import pytesseract
         from pdf2image import convert_from_bytes
     except ImportError as exc:
         raise ExtractionError("OCR is enabled but pytesseract/pdf2image are not installed.") from exc
-    images = convert_from_bytes(content)
-    return "\n\n".join(pytesseract.image_to_string(image) for image in images).strip()
+    try:
+        images = convert_from_bytes(content, first_page=page_number, last_page=page_number)
+        return "\n".join(pytesseract.image_to_string(image) for image in images).strip()
+    except Exception as exc:
+        raise ExtractionError(f"OCR could not read PDF page {page_number}.") from exc
 
 
 def extract_text(content: bytes) -> ExtractedDocument:

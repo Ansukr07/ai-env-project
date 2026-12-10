@@ -35,11 +35,15 @@ Copy-Item .env.compose.example .env
 
 Provision teacher accounts with `TEACHER_INITIAL_PASSWORD` and `node server/scripts/provision-teacher.js <name> <email>`; provision staff accounts with `STAFF_INITIAL_PASSWORD` and `node server/scripts/provision-staff.js <name> <email>`. Run the scripts where `MONGODB_URI` reaches the target database. Set `LLM_API_KEY` and, if needed, `LLM_BASE_URL` and `LLM_MODEL` to enable generation. Set `SESSION_RETENTION_DAYS` only after the campus has approved a retention period; it accepts 1–3650 days. Then start the complete stack:
 
+Admins can alternatively sign up in the app using `STAFF_SIGNUP_CODE`, a server-side secret of at least 16 characters. Leave it unset to disable admin signup. Signed-in admins can create teacher accounts, assign classrooms, and share student join links. Set this variable on the API deployment (or in Compose), never in Vite client variables. Student join links open signup or sign-in and join the class after authentication. Class, assignment, and exam data needs MongoDB for durable production use.
+
 ```powershell
 docker compose up --build
 ```
 
 Open <http://localhost:5173>. Vite forwards `/api` calls to Express; Express uses MongoDB for persistence and calls the FastAPI generator and the Bloom RAG service over the private Compose network. Generation stays unavailable until a provider key is configured. Set `GROQ_API_KEY` for the RAG service, or `LLM_PROVIDER=openai_compatible` with `LLM_API_KEY`. The RAG container reads `Corpus/` into Chroma on startup unless `ECOGYAAN_INGEST_CORPUS=0`. Stop the stack with `Ctrl+C`; run `docker compose down` to stop it later. MongoDB data remains in the named `mongo-data` volume. Use `docker compose down -v` only when you intend to erase that data.
+
+Teacher PDF uploads extract selectable text directly and use OCR on pages with little or no text. The AI image includes Tesseract and Poppler; set `OCR_ENABLED=false` on the `ai` service only if teacher-upload OCR must be disabled. The separate textbook corpus ingest keeps OCR off by default; set `CORPUS_OCR_ENABLED=true` if those PDFs are scanned. Extracted teacher material remains pending until staff approval before it can enter retrieval.
 
 The local Compose demo uses the student account configured in `server/.env`. Sign in, open **Dashboard → Exams**, and choose from five seeded proctored sample exams covering waste, water and energy, e-waste, plastics, and campus resource choices. They are practice examples and do not carry course marks. Compose runs the API in development mode so the session cookie works on local HTTP; hosted production sessions still require HTTPS.
 

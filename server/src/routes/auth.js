@@ -2,6 +2,7 @@ import { Router } from "express";
 import { createAuthSession, createUser, authenticateUser, deleteAuthSession } from "../services/authRepository.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { clearSessionCookie, sessionToken, setSessionCookie } from "../middleware/auth.js";
+import { timingSafeEqual } from "node:crypto";
 
 const router = Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -18,6 +19,25 @@ router.post("/signup", asyncHandler(async (req, res) => {
   }
   let user;
   try { user = await createUser({ name: name.trim(), email: normalizedEmail, password, role }); }
+  catch (error) { if (error.status === 409 || error.code === 11000) return res.status(409).json({ error: "An account with this email already exists." }); throw error; }
+  setSessionCookie(res, await createAuthSession(user.userId));
+  res.status(201).set("Cache-Control", "no-store").json({ user });
+}));
+router.post("/staff-signup", asyncHandler(async (req, res) => {
+  const { name, email, password, setupCode } = req.body ?? {};
+  const expected = process.env.STAFF_SIGNUP_CODE;
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const submitted = typeof setupCode === "string" ? setupCode : "";
+  if (!expected || expected.length < 16) return res.status(503).json({ error: "Admin signup has not been configured." });
+  if (!submitted || Buffer.byteLength(submitted) !== Buffer.byteLength(expected) || !timingSafeEqual(Buffer.from(submitted), Buffer.from(expected))) {
+    return res.status(403).json({ error: "Invalid admin setup code." });
+  }
+  if (typeof name !== "string" || !name.trim() || name.trim().length > 100 || !emailPattern.test(normalizedEmail) || normalizedEmail.length > 254
+    || typeof password !== "string" || password.length < 12 || password.length > 128) {
+    return res.status(400).json({ error: "Enter a name, valid email, and password of at least 12 characters." });
+  }
+  let user;
+  try { user = await createUser({ name: name.trim(), email: normalizedEmail, password, role: "staff" }); }
   catch (error) { if (error.status === 409 || error.code === 11000) return res.status(409).json({ error: "An account with this email already exists." }); throw error; }
   setSessionCookie(res, await createAuthSession(user.userId));
   res.status(201).set("Cache-Control", "no-store").json({ user });

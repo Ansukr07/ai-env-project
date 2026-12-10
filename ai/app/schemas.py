@@ -283,7 +283,7 @@ class GeneratedQuestion(BaseModel):
     chunk_ids: list[str] = Field(min_length=1, max_length=8)
     supporting_quote: str = Field(min_length=10, max_length=1200)
     model: str | None = Field(default=None, max_length=120)
-    prompt_version: str = Field(default="bloom-question-v2", max_length=120)
+    prompt_version: str = Field(default="bloom-question-v5", max_length=120)
     source_version: str | None = Field(default=None, max_length=120)
 
     @field_validator("stem", "rationale", "supporting_quote")
@@ -377,7 +377,7 @@ class GenerateQuizRequest(BaseModel):
     """
 
     topic: Topic
-    notes: str = Field(default="", max_length=20000)
+    notes: str = Field(default="", max_length=200000)
     seed_questions: list[SeedQuestion] = Field(default_factory=list, max_length=2)
     scope: Literal["global", "teacher"] = "global"
     owner_id: str | None = Field(default=None, max_length=120)
@@ -392,7 +392,7 @@ class GenerateQuizRequest(BaseModel):
         combined = "\n".join(piece for piece in pieces if piece)
         if len(combined) < 40:
             raise ValueError("Provide notes or example questions with enough text to ground a quiz.")
-        if len(combined) > 20000:
+        if len(combined) > 200000:
             raise ValueError("Notes are too long.")
         return self
 

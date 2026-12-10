@@ -55,7 +55,7 @@ async function seedLocalDemoExams() {
   if (!student || !teacher) return;
   const now = Date.now();
   const day = 24 * 60 * 60 * 1000;
-  const retiredTitles = ["Demo exam: Campus sustainability basics", "Demo exam: Water and e-waste"];
+  const retiredTitles = ["Demo exam: Campus sustainability basics", "Demo exam: Water and e-waste", "Proctored exam: Waste and recycling", "Proctored exam: Energy and water", "Proctored exam: E-waste and repair", "Proctored exam: Single-use plastics", "Proctored exam: Campus resource choices"];
   const retired = await GradedExam.find({ ownerId: teacher.userId, title: { $in: retiredTitles } }).select("examId").lean();
   if (retired.length) {
     await GradedAttempt.deleteMany({ examId: { $in: retired.map((exam) => exam.examId) } });
@@ -63,7 +63,7 @@ async function seedLocalDemoExams() {
   }
   const samples = [
     {
-      title: "Proctored exam: Waste and recycling",
+      title: "Demo exam: Waste and recycling",
       instructions: "Sample proctored exam for the local demo. It carries no course marks. Stay in the exam window, answer each question once, and use the local demo site through its approved Docker network.",
       opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
       questions: [
@@ -75,7 +75,7 @@ async function seedLocalDemoExams() {
       ],
     },
     {
-      title: "Proctored exam: Energy and water",
+      title: "Demo exam: Energy and water",
       instructions: "Sample proctored exam for the local demo. It carries no course marks. The timer continues if you leave; focus changes are recorded for teacher review. Use the local demo site through its approved Docker network.",
       opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
       questions: [
@@ -87,7 +87,7 @@ async function seedLocalDemoExams() {
       ],
     },
     {
-      title: "Proctored exam: E-waste and repair",
+      title: "Demo exam: E-waste and repair",
       instructions: "Sample proctored exam for the local demo. It carries no course marks. Use the approved campus network, keep your camera and microphone on, and follow the exam instructions.",
       opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
       questions: [
@@ -99,7 +99,7 @@ async function seedLocalDemoExams() {
       ],
     },
     {
-      title: "Proctored exam: Single-use plastics",
+      title: "Demo exam: Single-use plastics",
       instructions: "Sample proctored exam for the local demo. It carries no course marks. Use the approved campus network, keep your camera and microphone on, and follow the exam instructions.",
       opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
       questions: [
@@ -111,7 +111,7 @@ async function seedLocalDemoExams() {
       ],
     },
     {
-      title: "Proctored exam: Campus resource choices",
+      title: "Demo exam: Campus resource choices",
       instructions: "Sample proctored exam for the local demo. It carries no course marks. Use the approved campus network, keep your camera and microphone on, and follow the exam instructions.",
       opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
       questions: [
@@ -153,7 +153,8 @@ app.use((req, res, next) => {
 });
 const jsonParser = express.json({ limit: "256kb" });
 const materialParser = express.json({ limit: "14mb" });
-app.use((req, res, next) => (req.method === "POST" && req.path === "/api/teacher/materials" ? materialParser(req, res, next) : jsonParser(req, res, next)));
+const quizNotesParser = express.json({ limit: "1mb" });
+app.use((req, res, next) => (req.method === "POST" && ["/api/teacher/materials", "/api/teacher/quizzes/extract-pdf"].includes(req.path) ? materialParser(req, res, next) : req.method === "POST" && req.path === "/api/teacher/quizzes/generate" ? quizNotesParser(req, res, next) : jsonParser(req, res, next)));
 app.use("/api", noStore);
 app.use("/api", requireTrustedOrigin(allowedClientOrigins));
 let mongoConnection;
@@ -210,6 +211,7 @@ app.use("/api/student", studentRouter);
 app.use("/api/graded-exams", gradedExamsRouter);
 app.use("/api/admin", adminContentRouter);
 app.use((err, _req, res, _next) => {
+  if (err?.type === "entity.too.large") return res.status(413).json({ error: "Choose a PDF of 10 MB or smaller." });
   console.error("Request failed", err);
   res.status(500).json({ error: "The request could not be completed.", recovery: "Try again in a moment." });
 });

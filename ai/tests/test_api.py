@@ -1,6 +1,12 @@
 from __future__ import annotations
 
 from app.schemas import BloomLevel, LevelAnswer, LevelState
+from base64 import b64encode
+from io import BytesIO
+from PIL import Image, ImageDraw, ImageFont
+from pathlib import Path
+import shutil
+import pytest
 from app.weakness_analyzer import analyze_weaknesses
 
 
@@ -157,8 +163,28 @@ def test_generate_quiz_uses_notes_without_writing_them_to_chroma(client) -> None
     data = response.json()
     assert [item["level"] for item in data["questions"]] == [1, 2, 3]
     assert all(item["status"] == "validated" for item in data["questions"])
-    assert all(item["question"]["chunk_ids"] == ["teacher-notes"] for item in data["questions"])
+    assert all(item["question"]["chunk_ids"] == ["teacher-notes-1"] for item in data["questions"])
     assert {item["question"]["bloom_level"] for item in data["questions"]} == {1, 2, 3}
+    assert client.app.state.chunk_store.count() == 0
+
+
+def test_teacher_can_extract_scanned_pdf_for_bloom_notes_without_ingesting_it(client) -> None:
+    font_path = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    if not font_path.exists() or not shutil.which("tesseract") or not shutil.which("pdftoppm"):
+        pytest.skip("OCR system dependencies are unavailable")
+    image = Image.new("RGB", (1800, 400), "white")
+    font = ImageFont.truetype(str(font_path), 60)
+    ImageDraw.Draw(image).text((80, 120), "Waste sorting: clean paper goes in recycling.", font=font, fill="black")
+    output = BytesIO()
+    image.save(output, format="PDF", resolution=200)
+    response = client.post(
+        "/teacher/extract-pdf",
+        headers={"X-Teacher-Id": "teacher-1"},
+        json={"kind": "pdf", "filename": "scanned-notes.pdf", "mime_type": "application/pdf", "content_base64": b64encode(output.getvalue()).decode()},
+    )
+    assert response.status_code == 200
+    assert "Waste sorting" in response.json()["text"]
+    assert response.json()["pages"] == 1
     assert client.app.state.chunk_store.count() == 0
 
 

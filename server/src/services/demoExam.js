@@ -5,12 +5,12 @@ import { createClassroomPost, getPublishedAssignment } from "./classroomReposito
 export const DEMO_EXAM_ID = "demo-proctored-exam";
 
 const proctoredIntegrity = {
-  mode: "secure_strict",
-  requireFullscreen: true,
+  mode: "secure",
+  requireFullscreen: false,
   blockCopyPaste: true,
   trackFocusLoss: true,
   maxFocusLossWarnings: 3,
-  autoSubmitOnMaxViolations: true,
+  autoSubmitOnMaxViolations: false,
   revealAnswers: "after_submit",
   shuffleOptions: false,
   watermark: true,
@@ -27,7 +27,7 @@ export async function seedDemoProctoredExam() {
     ownerId: teacher?.userId || "demo-teacher",
     kind: "assignment",
     title: "Proctored campus awareness exam",
-    body: "This exam stays in fullscreen. Switching away, leaving fullscreen, or copying a question is recorded. After 3 warnings the exam is submitted with the remaining questions skipped.",
+    body: "Camera and microphone presence checks run on this device. Browser focus and visibility changes may be recorded as review signals. These do not establish misconduct.",
     teacher: teacher?.name || "Demo Teacher",
     topic: "all",
     questions: picks.map((item) => ({

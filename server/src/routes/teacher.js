@@ -75,6 +75,8 @@ router.get("/reports", asyncHandler(async (req, res) => {
         return {
           name: person?.name || "Student",
           email: person?.email || "",
+          userId,
+          startedAt: attempt?.startedAt ?? null,
           status: attempt?.status || (completion ? "submitted" : "unknown"),
           score: completion?.score ?? null,
           total: completion?.total ?? post.questions?.length ?? null,
@@ -104,6 +106,7 @@ router.get("/reports", asyncHandler(async (req, res) => {
         attempts: attempts.map((attempt) => ({
           name: studentById.get(attempt.userId)?.name || "Student",
           email: studentById.get(attempt.userId)?.email || "",
+          userId: attempt.userId,
           status: attempt.status,
           startedAt: attempt.startedAt,
           completedAt: attempt.completedAt ?? null,

@@ -112,7 +112,12 @@ router.post("/teacher", requireRole("teacher"), asyncHandler(async (req, res) =>
 
 router.get("/teacher", requireRole("teacher"), asyncHandler(async (req, res) => {
   const exams = await GradedExam.find({ ownerId: req.user.userId }).sort({ createdAt: -1 }).lean();
-  res.json({ exams: exams.map(publicExam) });
+  const counts = await GradedAttempt.aggregate([
+    { $match: { examId: { $in: exams.map((exam) => exam.examId) } } },
+    { $group: { _id: "$examId", count: { $sum: 1 } } },
+  ]);
+  const countByExam = new Map(counts.map(({ _id, count }) => [_id, count]));
+  res.json({ exams: exams.map((exam) => ({ ...publicExam(exam), attemptCount: countByExam.get(exam.examId) ?? 0 })) });
 }));
 
 router.get("/teacher/:examId/attempts", requireRole("teacher"), asyncHandler(async (req, res) => {

@@ -70,6 +70,22 @@ teacherAiRouter.post("/materials", asyncHandler(async (req, res) => {
   }
 }));
 
+teacherAiRouter.post("/quizzes/extract-pdf", asyncHandler(async (req, res) => {
+  const upload = normalizeTeacherUpload(req.body);
+  if (upload?.kind !== "pdf") return res.status(400).json({ error: "Choose a PDF of 10 MB or smaller." });
+  try {
+    const extracted = await aiRequest("/teacher/extract-pdf", {
+      method: "POST",
+      body: upload,
+      headers: { "X-Teacher-Id": req.user.userId },
+      timeoutMs: 180000,
+    });
+    res.json({ text: extracted.text, pages: extracted.pages, truncated: Boolean(extracted.truncated) });
+  } catch (error) {
+    sendAiError(res, error);
+  }
+}));
+
 teacherAiRouter.post("/materials/:uploadId/topic", asyncHandler(async (req, res) => {
   if (!topics.has(req.body?.topic)) return res.status(400).json({ error: "Choose one of the five campus topics." });
   try {
@@ -130,13 +146,13 @@ teacherAiRouter.post("/quizzes/generate", asyncHandler(async (req, res) => {
   const notes = typeof req.body?.notes === "string" ? req.body.notes.trim() : "";
   const seedQuestions = normalizeSeedQuestions(req.body?.seedQuestions);
   const combined = [notes, ...(seedQuestions || []).flatMap((item) => [item.prompt, item.notes])].filter(Boolean).join("\n");
-  if (!topics.has(topic) || !seedQuestions || combined.length < 40 || combined.length > 20000) {
-    return res.status(400).json({ error: "Choose a topic and add notes, or up to two example questions with notes. Use at least 40 characters." });
+  if (!topics.has(topic) || !seedQuestions || combined.length < 40 || combined.length > 200000) {
+    return res.status(400).json({ error: "Choose a topic and add notes, or up to two example questions with notes. Use between 40 and 200,000 characters." });
   }
   try {
     const generated = await aiRequest("/generate-quiz", {
       method: "POST",
-      body: { topic, notes, seed_questions: seedQuestions, scope: "global", k: 4 },
+      body: { topic, notes, seed_questions: seedQuestions, scope: "global", k: 2 },
       timeoutMs: 180000,
     });
     const questions = [];

@@ -26,6 +26,11 @@ export async function userByEmail(email) {
   return user ? safeUser(user) : null;
 }
 
+export async function listUsersByRole(role) {
+  const records = connected() ? await User.find({ role }).sort({ name: 1 }).lean() : [...users.values()].filter((user) => user.role === role);
+  return records.map(safeUser);
+}
+
 export async function authenticateUser(email, password) {
   const user = connected() ? await User.findOne({ email }).lean() : users.get(email);
   if (!user) return null;

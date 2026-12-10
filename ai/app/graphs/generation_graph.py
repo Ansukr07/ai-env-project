@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
-from ..llm import LLMClient
+from ..llm import LLMClient, LLMRateLimited
 from ..prompts import generation_messages
 from ..retrieval import HybridRetriever
 from ..curriculum import Topic
@@ -41,6 +41,7 @@ class GenerationState(TypedDict, total=False):
     seed_questions: list[dict]
     skip_cache: bool
     max_attempts: int
+    fast_validation: bool
     chunks: list[RetrievedChunk]
     retrieval: RetrieveResponse | None
     source_version: str
@@ -65,6 +66,7 @@ def initial_generation_state(
     notes: str | None = None,
     seed_questions: list[dict] | None = None,
     max_attempts: int = 2,
+    fast_validation: bool = False,
 ) -> GenerationState:
     return {
         "topic": topic,
@@ -78,6 +80,7 @@ def initial_generation_state(
         "seed_questions": list(seed_questions or []),
         "skip_cache": False,
         "max_attempts": max_attempts,
+        "fast_validation": fast_validation,
         "attempts": 0,
         "status": "pending",
         "error": None,
@@ -95,20 +98,37 @@ def _notes_text(state: GenerationState) -> str:
     return "\n\n".join(part for part in parts if part).strip()
 
 
-def _notes_chunk(topic: str, text: str) -> RetrievedChunk:
+def _notes_chunk(topic: str, text: str, index: int) -> RetrievedChunk:
     words = text.split()
     return RetrievedChunk(
-        chunk_id="teacher-notes",
+        chunk_id=f"teacher-notes-{index}",
         source_id="teacher-notes",
         source_version=1,
         topic=Topic(topic),
         scope="teacher",
-        text=text[:20000],
+        text=text,
         token_count=min(4000, max(1, len(words))),
-        heading="Teacher notes",
+        heading=f"Teacher notes, part {index}",
         status="pending_review",
         metadata={"persisted": False},
     )
+
+
+def _select_note_chunks(topic: str, notes: str, query: str | None) -> list[RetrievedChunk]:
+    """Bound provider context while retaining the first and most relevant notes."""
+    if len(notes) < 20:
+        return []
+    size = 1200
+    parts = [_notes_chunk(topic, notes[start:start + size], start // size + 1)
+             for start in range(0, len(notes), size)]
+    if len(parts) <= 2:
+        return parts
+    terms = set((query or "").lower().split()) | set(topic.lower().split())
+    ranked = sorted(parts[1:], key=lambda chunk: (
+        -len(terms & set(chunk.text.lower().split())), chunk.chunk_id,
+    ))
+    selected = [parts[0], *ranked[:1]]
+    return sorted(selected, key=lambda chunk: int(chunk.chunk_id.rsplit("-", 1)[1]))
 
 
 def build_generation_graph(
@@ -163,14 +183,14 @@ def build_generation_graph(
             k=k,
         )
         notes = _notes_text(state)
-        if len(notes) >= 20:
-            chunks = [*chunks, _notes_chunk(topic, notes)]
+        note_chunks = _select_note_chunks(topic, notes, state.get("query"))
+        chunks = [*chunks, *note_chunks]
         retrieval = RetrieveResponse(
             topic=topic,
             level=level,
             scope=scope,
             k=k,
-            candidate_count=candidate_count + (1 if len(notes) >= 20 else 0),
+            candidate_count=candidate_count + len(note_chunks),
             chunks=chunks,
         )
         if not chunks:
@@ -195,6 +215,7 @@ def build_generation_graph(
                     seed_questions=state.get("seed_questions") or [],
                 ),
                 QuestionDraft,
+                max_tokens=700,
             )
             question = normalize_question_payload(
                 draft.model_dump(),
@@ -206,7 +227,7 @@ def build_generation_graph(
             return {
                 "attempts": attempts,
                 "question": None,
-                "status": "generation_error",
+                "status": "provider_rate_limited" if isinstance(exc, LLMRateLimited) else "generation_error",
                 "error": f"Generation failed: {type(exc).__name__}",
             }
         return {
@@ -226,6 +247,7 @@ def build_generation_graph(
             target_level=int(state["level"]),
             recent_stems=state.get("recent_stems", []),
             llm=llm,
+            fast_mode=bool(state.get("fast_validation")),
         )
         return {"validation": validation}
 
@@ -235,7 +257,7 @@ def build_generation_graph(
             return {"status": "rejected", "error": "No question to cache."}
         updates: dict = {
             "model": llm.model_name,
-            "prompt_version": "bloom-question-v2",
+            "prompt_version": "bloom-question-v5",
             "source_version": state.get("source_version"),
         }
         if not question.question_id:
@@ -263,6 +285,8 @@ def build_generation_graph(
         return "generate" if state.get("chunks") else "fallback"
 
     def after_generate(state: GenerationState) -> str:
+        if state.get("status") == "provider_rate_limited":
+            return "fallback"
         if state.get("question") is not None:
             return "validate"
         if int(state.get("attempts", 0)) < int(state.get("max_attempts", 2)):

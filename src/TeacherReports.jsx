@@ -1,5 +1,8 @@
+import Skeleton from "./Skeleton.jsx";
 import { useEffect, useState } from "react";
+import { ChevronDown, Download, RefreshCw } from "lucide-react";
 import { api } from "./api.js";
+import { downloadAttemptReport } from "./downloadAttemptReport.js";
 
 function when(value) {
   if (!value) return "—";
@@ -8,40 +11,58 @@ function when(value) {
 }
 
 function AnswerList({ items }) {
-  if (!items?.length) return null;
+  if (!items?.length) return <p className="attempt-report-muted">No answers recorded.</p>;
   return <ol className="attempt-report-answers">{items.map((item, index) => {
     const chosen = item.selected == null ? "No answer" : item.options?.[item.selected] || "No answer";
     const right = item.options?.[item.correct] || "";
     const matched = item.selected === item.correct;
-    return <li key={item.questionId || index}><p>{item.prompt}</p><p>Student answer: {chosen}</p><p>{matched ? "Matches the key." : `Key: ${right}`}</p></li>;
+    return <li key={item.questionId || index}><strong>{item.prompt}</strong><p>Student answer: {chosen}</p><p>{item.selected == null ? "Skipped" : matched ? "Matches the key" : `Key: ${right}`}{item.marks ? ` · ${item.marks} marks available` : ""}</p></li>;
   })}</ol>;
+}
+
+function Attempt({ attempt, type }) {
+  const signals = type === "exam" ? attempt.incidents || [] : attempt.events || [];
+  return <details className="attempt-report-attempt">
+    <summary><span className="attempt-report-person"><strong>{attempt.name || "Student"}</strong><small>{attempt.email || attempt.userId || "No email available"}</small></span><span className={`attempt-report-status ${attempt.status === "active" ? "is-active" : ""}`}>{attempt.status}</span><span className="attempt-report-score">{attempt.score == null ? "In progress" : `${attempt.score} / ${attempt.total}`}</span><time>{when(attempt.completedAt || attempt.startedAt)}</time><ChevronDown className="attempt-report-chevron" size={17} aria-hidden="true" /></summary>
+    <div className="attempt-report-detail">
+      <div className="attempt-report-facts"><span>Student ID <strong>{attempt.userId || "—"}</strong></span><span>Started <strong>{when(attempt.startedAt)}</strong></span><span>Completed <strong>{when(attempt.completedAt)}</strong></span></div>
+      {type === "assignment" && <p className="attempt-report-muted">Warnings: {attempt.integritySummary?.warningCount ?? 0} · Camera covered: {attempt.integritySummary?.cameraCoveredCount ?? 0} · Capture attempts: {attempt.integritySummary?.captureAttemptCount ?? 0} · Print attempts: {attempt.integritySummary?.printAttemptCount ?? 0}</p>}
+      <h5>Recorded signals</h5><p className="attempt-report-muted">Browser signals need human context and are not proof of misconduct.</p>
+      {signals.length ? <ul className="attempt-report-events">{signals.map((signal, index) => <li key={`${signal.kind || signal.code}-${index}`}><strong>{signal.kind || signal.code}</strong><span>{when(signal.receivedAt || signal.at)}</span>{signal.decision && <span>{signal.decision}{signal.reviewReason ? ` · ${signal.reviewReason}` : ""}</span>}</li>)}</ul> : <p className="attempt-report-muted">No signals recorded.</p>}
+      <h5>Answers</h5><AnswerList items={attempt.items} />
+    </div>
+  </details>;
+}
+
+function Assessment({ item, type, onDownload }) {
+  const isExam = type === "exam";
+  return <article className="attempt-report-assessment">
+    <header className="attempt-report-assessment-head"><div><h4>{item.title}</h4><p>{isExam ? `Closes ${when(item.closesAt)} · ${item.questionCount} questions · ${item.totalMarks} marks` : `${item.status} · ${item.questionCount} questions`}</p></div><div className="attempt-report-assessment-actions"><span className="attempt-report-count">{item.attempts.length} attempt{item.attempts.length === 1 ? "" : "s"}</span>{isExam && item.attempts.length > 0 && <button type="button" className="attempt-report-button" onClick={onDownload}><Download size={15} aria-hidden="true" /> Download CSV</button>}</div></header>
+    {isExam && <p className="attempt-report-release">{item.marksReleased ? "Marks released" : "Marks hidden from students"}</p>}
+    {item.attempts.length ? <div className="attempt-report-attempts">{item.attempts.map((attempt, index) => <Attempt key={`${attempt.userId || attempt.email}-${attempt.startedAt || index}`} attempt={attempt} type={type} />)}</div> : <p className="attempt-report-empty-row">No attempts yet.</p>}
+  </article>;
 }
 
 export default function TeacherReports() {
   const [report, setReport] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-
   async function load() {
-    setLoading(true);
-    setError("");
+    setLoading(true); setError("");
     try { setReport(await api("/api/teacher/reports")); }
     catch (reason) { setError(reason.message); }
     finally { setLoading(false); }
   }
   useEffect(() => { void load(); }, []);
-
   const assignments = report?.assignments || [];
-  const exams = report?.exams || [];
-  const attemptedAssignments = assignments.filter((item) => item.attempts.length);
-  const attemptedExams = exams.filter((item) => item.attempts.length);
-
-  return <section className="teacher-panel" aria-labelledby="attempt-reports-title">
-    <div className="dashboard-section-heading"><div><h2 id="attempt-reports-title">Attempt reports</h2><p>Every assignment and graded exam you published, with each student’s score, answers, and recorded exam signals.</p></div><button type="button" onClick={load}>Refresh</button></div>
+  const exams = [...(report?.exams || [])].sort((a, b) => Number(Boolean(b.attempts?.length)) - Number(Boolean(a.attempts?.length)));
+  const attemptCount = [...assignments, ...exams].reduce((count, item) => count + item.attempts.length, 0);
+  return <section className="teacher-panel teacher-reports" aria-labelledby="attempt-reports-title">
+    <div className="dashboard-section-heading attempt-report-toolbar"><div><h2 id="attempt-reports-title">Attempt reports</h2><p>Student scores, answers, and recorded review signals for your assessments.</p></div><div className="attempt-report-actions"><button type="button" className="attempt-report-button is-primary" onClick={() => downloadAttemptReport(report)} disabled={!report || !attemptCount}><Download size={16} aria-hidden="true" /> Download all CSV</button><button type="button" className="attempt-report-button" onClick={load} disabled={loading}><RefreshCw size={16} aria-hidden="true" /> Refresh</button></div></div>
     {error && <p className="teacher-message is-error" role="alert">{error}</p>}
-    {loading && <p>Loading reports…</p>}
-    {!loading && !attemptedAssignments.length && !attemptedExams.length && <p>No attempts yet. Reports appear here after a student starts an assignment or exam.</p>}
-    {!!assignments.length && <div className="attempt-report-block"><h3>Assignments</h3>{assignments.map((assignment) => <article key={assignment.postId}><header><strong>{assignment.title}</strong><span>{assignment.status} · {assignment.questionCount} questions · {assignment.attempts.length} attempt{assignment.attempts.length === 1 ? "" : "s"}</span></header>{assignment.attempts.length === 0 && <p>No attempts yet.</p>}{assignment.attempts.map((attempt) => <details key={`${attempt.email}-${attempt.completedAt || attempt.status}`}><summary><span>{attempt.name}</span><span>{attempt.email}</span><span>{attempt.status}</span><span>{attempt.score == null ? "In progress" : `${attempt.score} / ${attempt.total}`}</span><span>{when(attempt.completedAt)}</span></summary><p>Warnings: {attempt.integritySummary?.warningCount ?? 0}. Camera covered: {attempt.integritySummary?.cameraCoveredCount ?? 0}. Screenshot or screen share: {attempt.integritySummary?.captureAttemptCount ?? 0}. Print: {attempt.integritySummary?.printAttemptCount ?? 0}.</p>{!!attempt.events?.length && <ul className="attempt-report-events">{attempt.events.map((event, index) => <li key={`${event.code}-${event.at}-${index}`}>{event.code} · {when(event.at)}</li>)}</ul>}<AnswerList items={attempt.items} /></details>)}</article>)}</div>}
-    {!!exams.length && <div className="attempt-report-block"><h3>Graded exams</h3>{exams.map((exam) => <article key={exam.examId}><header><strong>{exam.title}</strong><span>Closes {when(exam.closesAt)} · {exam.questionCount} questions · {exam.totalMarks} marks · {exam.marksReleased ? "Marks released" : "Marks hidden from students"} · {exam.attempts.length} attempt{exam.attempts.length === 1 ? "" : "s"}</span></header>{exam.attempts.length === 0 && <p>No attempts yet.</p>}{exam.attempts.map((attempt) => <details key={`${attempt.email}-${attempt.startedAt}`}><summary><span>{attempt.name}</span><span>{attempt.email}</span><span>{attempt.status}</span><span>{attempt.score == null ? "In progress" : `${attempt.score} / ${attempt.total}`}</span><span>{when(attempt.completedAt || attempt.startedAt)}</span></summary>{attempt.incidents?.length ? <ul className="attempt-report-events">{attempt.incidents.map((incident, index) => <li key={`${incident.kind}-${incident.receivedAt}-${index}`}>{incident.kind} · {when(incident.receivedAt)}{incident.decision ? ` · ${incident.decision}` : ""}</li>)}</ul> : <p>No browser incidents recorded.</p>}<AnswerList items={attempt.items} /></details>)}</article>)}</div>}
+    {loading && <Skeleton label="Loading reports" variant="card" rows={3} />}
+    {!loading && !attemptCount && <p className="attempt-report-empty">No attempts yet. Student attempts will appear here when they start an assignment or exam.</p>}
+    {!loading && !!assignments.length && <section className="attempt-report-block" aria-labelledby="assignment-reports-heading"><h3 id="assignment-reports-heading">Assignments <span>{assignments.length}</span></h3>{assignments.map((item) => <Assessment key={item.postId} item={item} type="assignment" />)}</section>}
+    {!loading && !!exams.length && <section className="attempt-report-block" aria-labelledby="exam-reports-heading"><h3 id="exam-reports-heading">Graded exams <span>{exams.length}</span></h3>{exams.map((item) => <Assessment key={item.examId} item={item} type="exam" onDownload={() => downloadAttemptReport(report, item.examId)} />)}</section>}
   </section>;
 }

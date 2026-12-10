@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+import time
 from typing import Any, TypeVar
 
-from openai import APIError, BadRequestError, OpenAI
+from openai import APIError, BadRequestError, OpenAI, RateLimitError
 from pydantic import BaseModel, ValidationError
 
 from .config import Settings
@@ -18,6 +20,10 @@ GROQ_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
 
 
 class LLMUnavailable(RuntimeError):
+    pass
+
+
+class LLMRateLimited(LLMUnavailable):
     pass
 
 
@@ -69,6 +75,7 @@ class LLMClient:
     def __init__(self, settings: Settings):
         self.settings = settings
         self._client: OpenAI | None = None
+        self._request_lock = threading.Lock()
 
     @property
     def provider_configured(self) -> bool:
@@ -93,8 +100,8 @@ class LLMClient:
             self._client = OpenAI(
                 api_key=self.settings.groq_api_key,
                 base_url=self.settings.llm_base_url or GROQ_OPENAI_BASE_URL,
-                timeout=45.0,
-                max_retries=1,
+                timeout=25.0,
+                max_retries=0,
             )
         else:
             if not self.settings.llm_api_key:
@@ -102,8 +109,8 @@ class LLMClient:
             self._client = OpenAI(
                 api_key=self.settings.llm_api_key,
                 base_url=self.settings.llm_base_url or None,
-                timeout=45.0,
-                max_retries=1,
+                timeout=25.0,
+                max_retries=0,
             )
         return self._client
 
@@ -113,34 +120,51 @@ class LLMClient:
         *,
         temperature: float | None,
         json_mode: bool,
+        max_tokens: int | None = None,
     ) -> str:
         kwargs = {
             "model": self.settings.llm_model,
             "messages": messages,
             "temperature": self.settings.llm_temperature if temperature is None else temperature,
-            "max_tokens": self.settings.llm_max_tokens,
+            "max_tokens": max_tokens or self.settings.llm_max_tokens,
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
-        try:
-            response = self._build_client().chat.completions.create(**kwargs)
-        except BadRequestError:
-            if not json_mode:
-                raise
-            kwargs.pop("response_format", None)
-            response = self._build_client().chat.completions.create(**kwargs)
-        except APIError as exc:
-            raise LLMUnavailable(f"Model request failed: {type(exc).__name__}") from exc
+        # A single quiz shares one provider quota across all Bloom levels and
+        # validators. Serialize calls and honor one bounded retry-after instead
+        # of letting parallel calls all consume the same burst allowance.
+        with self._request_lock:
+            for attempt in range(2):
+                try:
+                    response = self._build_client().chat.completions.create(**kwargs)
+                    break
+                except BadRequestError:
+                    if not json_mode:
+                        raise
+                    kwargs.pop("response_format", None)
+                    response = self._build_client().chat.completions.create(**kwargs)
+                    break
+                except RateLimitError as exc:
+                    if attempt:
+                        raise LLMRateLimited("The model provider is temporarily rate limited.") from exc
+                    raw_delay = exc.response.headers.get("retry-after", "1") if exc.response else "1"
+                    try:
+                        delay = max(1.0, min(float(raw_delay), 15.0))
+                    except ValueError:
+                        delay = 1.0
+                    time.sleep(delay)
+                except APIError as exc:
+                    raise LLMUnavailable(f"Model request failed: {type(exc).__name__}") from exc
         return _content_to_text(response.choices[0].message.content)
 
     def invoke_text(self, messages: list[dict[str, str]], temperature: float | None = None) -> str:
         return self._create(messages, temperature=temperature, json_mode=False)
 
-    def invoke_json(self, messages: list[dict[str, str]], schema: type[T], temperature: float | None = None) -> T:
+    def invoke_json(self, messages: list[dict[str, str]], schema: type[T], temperature: float | None = None, max_tokens: int | None = None) -> T:
         last_error: Exception | None = None
         for attempt in range(2):
             try:
-                text = self._create(messages, temperature=temperature, json_mode=True)
+                text = self._create(messages, temperature=temperature, json_mode=True, max_tokens=max_tokens)
                 return schema.model_validate(extract_json(text))
             except (ValidationError, ValueError, json.JSONDecodeError) as exc:
                 last_error = exc
