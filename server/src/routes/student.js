@@ -6,6 +6,7 @@ import { AssignmentCompletion } from "../models/AssignmentCompletion.js";
 import { AssignmentAttempt } from "../models/AssignmentAttempt.js";
 import { answersRevealed, emptySummary, pastDue, recordIntegrityEvents, takeRateLimit } from "../services/assignmentIntegrity.js";
 import { getAssignment, getPublishedAssignment, publishedAssignmentExists } from "../services/classroomRepository.js";
+import { loadAiInsight, responsesForAssignment, snapshotsForAssignment } from "../services/aiInsight.js";
 import { joinCampusClass, leaveCampusClass, listStudentClasses, studentHasClass } from "../services/classRepository.js";
 
 const router = Router();
@@ -40,6 +41,13 @@ const deadlineFor = (question, now = Date.now()) => new Date(now + timeLimit(que
 const isExam = (post) => post?.integrity?.mode === "secure" || post?.integrity?.mode === "secure_strict";
 const examDeadline = (post, now = Date.now()) => new Date(now + post.questions.reduce((sum, question) => sum + timeLimit(question), 0) * 1000);
 const summaryOf = (attempt) => attempt?.integritySummary || emptySummary();
+
+async function presentResults(post, record) {
+  const results = assignmentResults(post, record);
+  if (!results) return null;
+  results.aiInsight = await loadAiInsight(responsesForAssignment(post, record), snapshotsForAssignment(post));
+  return results;
+}
 
 function assignmentResults(post, record) {
   if (!record || !Array.isArray(record.answers)) return null;
@@ -147,7 +155,7 @@ async function advanceAttempt(post, attempt, submittedAnswer) {
   const changes = { answers, index, status: complete ? "complete" : "active", deadlineAt: complete ? attempt.deadlineAt : deadlineFor(post.questions[index], now), ...(complete ? { finalizeReason: attempt.finalizeReason || "completed" } : {}) };
   const updated = await persistAttempt(attempt.userId, attempt.postId, changes, attempt.index);
   const completion = updated?.status === "complete" ? await finishAttempt(post, updated) : null;
-  return { attempt: publicAttempt(post, updated), results: assignmentResults(post, completion), timedOut };
+  return { attempt: publicAttempt(post, updated), results: await presentResults(post, completion), timedOut };
 }
 
 async function finalizeExam(post, attempt, reason) {
@@ -157,7 +165,7 @@ async function finalizeExam(post, attempt, reason) {
     integrityEvents: attempt.integrityEvents, integritySummary: attempt.integritySummary, lastSeenAt: new Date(),
   }, attempt.index);
   const completion = updated?.status === "complete" ? await finishAttempt(post, updated) : null;
-  return { attempt: publicAttempt(post, updated), results: assignmentResults(post, completion), action: reason === "violations" ? "finalize" : "submit" };
+  return { attempt: publicAttempt(post, updated), results: await presentResults(post, completion), action: reason === "violations" ? "finalize" : "submit" };
 }
 
 async function finalizeForViolations(post, attempt) {
@@ -169,15 +177,15 @@ async function finalizeForViolations(post, attempt) {
     integrityEvents: attempt.integrityEvents, integritySummary: attempt.integritySummary, lastSeenAt: new Date(),
   }, attempt.index);
   const completion = updated?.status === "complete" ? await finishAttempt(post, updated) : null;
-  return { attempt: publicAttempt(post, updated), results: assignmentResults(post, completion), action: "finalize" };
+  return { attempt: publicAttempt(post, updated), results: await presentResults(post, completion), action: "finalize" };
 }
 
 async function currentState(post, userId) {
   const completion = await loadCompletion(userId, post.postId);
-  if (completion) return { attempt: null, results: assignmentResults(post, completion) };
+  if (completion) return { attempt: null, results: await presentResults(post, completion) };
   const attempt = await loadAttempt(userId, post.postId);
   if (!attempt) return { attempt: null, results: null };
-  if (attempt.status === "complete") return { attempt: null, results: assignmentResults(post, await finishAttempt(post, attempt)) };
+  if (attempt.status === "complete") return { attempt: null, results: await presentResults(post, await finishAttempt(post, attempt)) };
   if (new Date(attempt.deadlineAt).getTime() <= Date.now()) return isExam(post) ? finalizeExam(post, attempt, "due") : advanceAttempt(post, attempt, null);
   return { attempt: publicAttempt(post, attempt), results: null };
 }

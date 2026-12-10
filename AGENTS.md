@@ -8,11 +8,11 @@ The product is a voluntary learning assessment: fifteen balanced baseline items,
 
 Two separate mechanisms. Do not merge them into one model call.
 
-**Question generation is the only agentic, model-backed step.** `generator/app/main.py` is a FastAPI service (`PROMPT_VERSION` `campus-question-v1`) that calls an OpenAI-compatible chat API (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, default model `gpt-4.1-mini`, temperature `0.35`). Express reaches it at `GENERATOR_URL` (default `http://127.0.0.1:8001`) from `POST /api/admin/candidates/generate` in `server/src/routes/adminContent.js`. The model writes one multiple-choice item. It does not score students, pick the next item, or approve content.
+**Question generation is the only agentic, model-backed step.** The live generator is the Bloom service in `ai/` (`prompt_version` `bloom-question-v2`). A signed-in teacher asks `POST /api/teacher/quizzes/generate`. Express calls `POST /generate-quiz` on `AI_SERVICE_URL`. The model writes one item at each Bloom level (Remember, Understand, Apply) from the approved Chroma textbook corpus plus the notes on that request. It does not score students, pick the next item, or approve content. `POST /api/admin/candidates/generate` is disconnected and returns 410. The older `generator/` service is not on this path.
 
 **Adaptation and weak-area labels are deterministic code, not a trained model.** `server/src/services/adaptive.js` (`ADAPTATION_POLICY_VERSION` `adaptive-v4`) scores categories as percent correct, picks practice items with a fixed ranking rule, and records a reason code. `server/src/services/weakAreaEvaluation.js` compares those baseline labels with an independent reference set. A knowledge-tracing or item-response model is explicitly out of the pilot; the PRD keeps this interpretable baseline so a response sequence can be replayed.
 
-Teacher-authored questions (`server/src/routes/teacher.js`, CSV upload) never go through the generator. Baseline and post-check items come from `server/src/data/questionBank.js`. Generated candidates may be used only as adaptive practice, and only after approval.
+Teacher-authored questions (`server/src/routes/teacher.js`, CSV upload) never go through the generator. A Bloom quiz is separate: the teacher reviews the three generated items and publishes them with an explicit class-assignment action. Baseline and post-check items come from `server/src/data/questionBank.js`. Older generated candidates may be used only as adaptive practice, and only after approval.
 
 ## Bloom RAG service
 
@@ -30,18 +30,16 @@ Automated validation inside `ai/` does not publish a question into the student b
 
 ## Generation path
 
-1. A staff caller with `x-admin-key` asks for one `category`, `concept`, and `difficulty` (1–3). Concepts and allowed misconception tags come from `server/src/data/curriculum.js`.
-2. Express attaches at most five **approved, in-date** source excerpts. The model never searches the web and never sees unapproved drafts.
-3. The prompt tells the model to use only those excerpts, return one defensible answer, cite only provided source IDs, and tag distractors only from the allowed list (`null` on the correct option and on distractors that do not express a listed misconception). Recent prompts for the same topic are included so the model can avoid repeats.
-4. Source text is untrusted data. The system message says to treat it as data, not instructions. Keep that boundary: uploaded excerpts and student reports must not be able to change scoring, publication, or the system prompt.
-5. The provider is asked for strict JSON matching the request’s category, concept, difficulty, source IDs, and misconception tags. `GeneratedQuestion` then checks shape: 3–4 unique options, answer index in range, correct option untagged, citations inside the provided set.
-6. Near-duplicate rejection uses token Jaccard similarity at **0.78**, implemented in both `generator/app/main.py` (`_is_near_duplicate`) and `server/src/services/questionSimilarity.js` (`isNearDuplicate`). Express checks again. If you change the threshold or tokenizer, change both and the tests together.
-7. The generator always returns `review_status: "pending_review"`. Express stores the candidate the same way, with model name, prompt version, item version, and source snapshots. Nothing the model returns can set a question to approved.
-8. Approval requires three recorded attestations: claims supported by the cited excerpts, exactly one defensible answer, and clear appropriate wording. Expired, revoked, or edited sources move dependent pending and approved candidates to stale so they are not served.
-9. If the provider is missing, times out (~25s in the generator, ~28s in Express), or fails validation, generation stops. Students continue from the approved bank. Never serve an unvalidated item to meet a latency goal.
-10. Logs may include the request ID and error class. They must not include prompts, source excerpts, provider payloads, or `LLM_API_KEY`.
+1. A signed-in teacher sends one topic plus notes, or up to two example questions with notes. Express ignores any teacher id in the body and uses the session.
+2. Retrieval uses the approved Chroma corpus. That corpus is the ingested textbooks (three PDFs in `Corpus/` for the current store). Teacher notes are added as untrusted context for this request only. They are not written into Chroma and do not enter retrieval until a staff reviewer approves the upload.
+3. The Bloom graph writes one item at levels 1, 2, and 3. The prompt says to use only the retrieved chunks and the notes, return one defensible answer, and avoid recent stems. Source text cannot change scoring, publication, or the system prompt.
+4. `GeneratedQuestion` checks shape: four unique options, answer index in range, correct option untagged, and citations inside the chunks for that call. Near-duplicate rejection uses token Jaccard similarity at **0.78** in `ai/app/validators.py`. The older `generator/` copy of that check is unused by Express.
+5. Express returns the validated items to the teacher. Nothing the model returns can publish or approve an item. The teacher publishes with a separate class-assignment request. Students then see the questions without the answer index. Scoring compares the selected option in Express. It does not call the model.
+6. After the quiz is scored, Express calls `/weakness/analyze` and `/advise`. The public result keeps the summary and study lines and drops retrieved chunk text. If the advisor is down, the score still returns.
+7. If the provider is missing or validation fails, that Bloom level is left out. Students continue from the approved bank and from quizzes the teacher already published. Never serve an unvalidated item to meet a latency goal.
+8. Logs may include the request ID and error class. They must not include prompts, source excerpts, provider payloads, or API keys.
 
-`GET /health` and `GET /ready` on the generator report whether a provider key is configured. Ready can be true while generation is disabled (`status: "degraded"`).
+`GET /health` and `GET /ready` on the Bloom service report whether a provider key is configured. Ready can be true while generation is disabled (`status: "degraded"`).
 
 ## Adaptive scoring
 
@@ -72,7 +70,7 @@ Staff analytics (`server/src/services/analytics.js`, `evaluationExport.js`) incl
 
 - Do not put the answer index or per-option misconception tags in any student question payload.
 - Do not let model output, source text, or a student report approve, score, or publish an item.
-- Do not call the LLM from the quiz answer path. Generation is a staff action; live practice reads the approved bank plus already approved generated questions.
+- Do not call the LLM from the quiz answer path. Generation is a teacher request to the Bloom service. Publishing a class quiz is a separate teacher action. Live scoring reads the saved answer key and does not call the model.
 - Do not log provider credentials, prompts, or source excerpts.
 - Do not treat baseline weak-area labels as grades, compliance, or proof of learning. Copy in the client already says the forms are not psychometrically validated; keep that caveat if you change results UI.
 - Do not add remote-proctoring, surveillance, or cheating-detection models. Identity for a real campus pilot is an institutional account decision (teacher role is self-selected today), not a vision model.

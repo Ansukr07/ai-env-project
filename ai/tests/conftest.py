@@ -58,10 +58,20 @@ class FakeLLM:
 
     def invoke_json(self, messages, schema, temperature=None):
         if schema is QuestionDraft:
+            user = messages[-1]["content"] if messages else ""
+            level_match = re.search(r"Target Bloom level: (\d)", user)
+            level = int(level_match.group(1)) if level_match else 1
+            chunk_match = re.search(r"\[([A-Za-z0-9_.:-]+)\]", user)
+            chunk_id = chunk_match.group(1) if chunk_match else "waste:1"
+            stems = {
+                1: "Which of the following bins should clean cardboard go into?",
+                2: "Why does food residue change how cardboard is sorted?",
+                3: "You notice sauce on a cardboard tray. What should you do next?",
+            }
             return QuestionDraft(
                 topic="waste",
-                bloom_level=1,
-                stem="Which bin should clean cardboard go into?",
+                bloom_level=level,
+                stem=stems.get(level, stems[1]),
                 options=["Paper recycling", "General waste", "Compost", "E-waste"],
                 correct=0,
                 rationale="The source says clean cardboard belongs in the paper recycling bin.",
@@ -71,7 +81,7 @@ class FakeLLM:
                     "residue-does-not-affect-recycling",
                     "small-electronics-belong-in-mixed-recycling",
                 ],
-                chunk_ids=["waste:1"],
+                chunk_ids=[chunk_id],
                 supporting_quote="Clean cardboard belongs in the paper recycling bin.",
             )
         if schema is GroundingJudgement:
@@ -79,7 +89,9 @@ class FakeLLM:
         if schema is BlindSolveJudgement:
             return BlindSolveJudgement(answer_index=0, reason="fake blind solve")
         if schema is LevelJudgement:
-            return LevelJudgement(level=1, reason="fake level judge")
+            text = (messages[-1]["content"] if messages else "").lower()
+            level = 3 if "you notice" in text or "what should" in text else 2 if "why does" in text else 1
+            return LevelJudgement(level=level, reason="fake level judge")
         raise ValueError(f"FakeLLM does not handle {schema}")
 
     def invoke_text(self, messages, temperature=None):

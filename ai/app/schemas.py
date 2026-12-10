@@ -283,7 +283,7 @@ class GeneratedQuestion(BaseModel):
     chunk_ids: list[str] = Field(min_length=1, max_length=8)
     supporting_quote: str = Field(min_length=10, max_length=1200)
     model: str | None = Field(default=None, max_length=120)
-    prompt_version: str = Field(default="bloom-question-v1", max_length=120)
+    prompt_version: str = Field(default="bloom-question-v2", max_length=120)
     source_version: str | None = Field(default=None, max_length=120)
 
     @field_validator("stem", "rationale", "supporting_quote")
@@ -363,6 +363,50 @@ class GenerateQuestionResponse(BaseModel):
     retrieval: RetrieveResponse | None = None
     attempts: int = 0
     error: str | None = None
+
+
+class SeedQuestion(BaseModel):
+    prompt: str = Field(default="", max_length=600)
+    notes: str = Field(default="", max_length=2000)
+
+
+class GenerateQuizRequest(BaseModel):
+    """One quiz grounded in the approved textbook corpus plus this request's notes.
+
+    Notes are untrusted context for the call. They are not ingested into Chroma.
+    """
+
+    topic: Topic
+    notes: str = Field(default="", max_length=20000)
+    seed_questions: list[SeedQuestion] = Field(default_factory=list, max_length=2)
+    scope: Literal["global", "teacher"] = "global"
+    owner_id: str | None = Field(default=None, max_length=120)
+    k: int = Field(default=4, ge=1, le=8)
+
+    @model_validator(mode="after")
+    def require_grounding_text(self):
+        pieces = [self.notes.strip()]
+        for item in self.seed_questions:
+            pieces.append(item.prompt.strip())
+            pieces.append(item.notes.strip())
+        combined = "\n".join(piece for piece in pieces if piece)
+        if len(combined) < 40:
+            raise ValueError("Provide notes or example questions with enough text to ground a quiz.")
+        if len(combined) > 20000:
+            raise ValueError("Notes are too long.")
+        return self
+
+
+class QuizLevelResult(BaseModel):
+    level: int = Field(ge=1, le=3)
+    status: Literal["validated", "rejected"]
+    question: GeneratedQuestion | None = None
+    error: str | None = None
+
+
+class GenerateQuizResponse(BaseModel):
+    topic: str
+    questions: list[QuizLevelResult]
 
 
 class AdvisoryStudyItem(BaseModel):
