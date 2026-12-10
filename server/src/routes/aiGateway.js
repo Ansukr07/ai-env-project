@@ -123,8 +123,8 @@ function publicBloomQuestion(item) {
   const options = Array.isArray(question.options) ? question.options.map((option) => (typeof option === "string" ? option.trim() : "")) : [];
   const explanation = typeof question.rationale === "string" ? question.rationale.trim().slice(0, 1200) : "";
   const bloomLevel = Number(question.bloom_level);
-  if (![1, 2, 3].includes(bloomLevel) || prompt.length < 12 || prompt.length > 600 || options.length !== 4
-    || options.some((option) => option.length < 1 || option.length > 240)
+  if (![1, 2, 3].includes(bloomLevel) || prompt.length < 12 || prompt.length > 700 || options.length !== 4
+    || options.some((option) => option.length < 1 || option.length > 260)
     || new Set(options.map((option) => option.toLowerCase())).size !== 4
     || !Number.isInteger(question.correct) || question.correct < 0 || question.correct > 3
     || explanation.length < 12 || !topics.has(question.topic)) return null;
