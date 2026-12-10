@@ -9,7 +9,8 @@ import { GradedAttempt } from "../models/GradedAttempt.js";
 import { User } from "../models/User.js";
 
 const router = Router();
-const incidentKinds = new Set(["visibility-hidden", "focus-lost", "fullscreen-exit", "reconnect"]);
+const incidentKinds = new Set(["visibility-hidden", "focus-lost", "fullscreen-exit", "copy-attempt", "paste-attempt", "context-menu", "reconnect"]);
+const warningKinds = new Set(["visibility-hidden", "focus-lost", "fullscreen-exit", "copy-attempt", "paste-attempt", "context-menu"]);
 const noStore = (_req, res, next) => { res.set("Cache-Control", "no-store"); next(); };
 export function requireExamOrigin(req, res, next) {
   if (req.method === "GET" || req.method === "HEAD") return next();
@@ -34,9 +35,15 @@ export function publicExam(exam) {
 
 export function publicAttempt(exam, attempt) {
   const question = attempt.status === "active" ? exam.questions[attempt.index] : null;
+  const answers = Array.from({ length: exam.questions.length }, (_, index) => attempt.answers[index] ?? null);
+  const marked = Array.from({ length: exam.questions.length }, (_, index) => Boolean(attempt.marked?.[index]));
+  const visited = Array.from({ length: exam.questions.length }, (_, index) => Boolean(attempt.visited?.[index] || index === attempt.index || index < attempt.answers.length));
   return {
     status: attempt.status, startedAt: attempt.startedAt, deadlineAt: attempt.deadlineAt,
-    index: attempt.index, answeredCount: attempt.answers.length, total: exam.questions.length,
+    mode: "exam", index: attempt.index, answeredCount: answers.filter((answer) => answer !== null).length, total: exam.questions.length,
+    answers, marked, visited,
+    questions: exam.questions.map(({ questionId, prompt, options, marks }) => ({ questionId, prompt, options, marks })),
+    warningCount: attempt.incidents?.filter((incident) => warningKinds.has(incident.kind)).length ?? 0,
     ...(question ? { question: { questionId: question.questionId, prompt: question.prompt, options: question.options, marks: question.marks } } : {}),
     ...(exam.releasedAt && attempt.status !== "active" ? { score: attempt.score, totalMarks: attempt.total } : {}),
   };
@@ -66,7 +73,7 @@ async function loadEnrolledExam(examId, userId) {
   return GradedExam.findOne({ examId, status: "published", rosterUserIds: userId }).lean();
 }
 
-const scoreAnswers = (exam, answers) => answers.reduce((sum, answer, index) => sum + (answer === exam.questions[index].answer ? exam.questions[index].marks : 0), 0);
+const scoreAnswers = (exam, answers) => answers.reduce((sum, answer, index) => sum + (answer === exam.questions[index]?.answer ? exam.questions[index].marks : 0), 0);
 
 async function loadAttempt(exam, userId) {
   let attempt = await GradedAttempt.findOne({ examId: exam.examId, userId }).lean();
@@ -194,7 +201,7 @@ async function startExam(req, res, exam) {
   if (now < new Date(exam.opensAt) || now >= new Date(exam.closesAt)) return res.status(403).json({ error: "This exam is outside its admission window." });
   const deadlineAt = new Date(Math.min(now.getTime() + exam.durationSeconds * 1000, new Date(exam.closesAt).getTime()));
   let attempt;
-  try { attempt = await GradedAttempt.create({ examId: exam.examId, userId: req.user.userId, startedAt: now, deadlineAt, answers: [] }); }
+  try { attempt = await GradedAttempt.create({ examId: exam.examId, userId: req.user.userId, startedAt: now, deadlineAt, answers: [], marked: [], visited: [true] }); }
   catch (error) {
     if (error.code !== 11000) throw error;
     attempt = await loadAttempt(exam, req.user.userId);
@@ -217,14 +224,22 @@ async function answerExam(req, res, exam) {
   if (req.body?.questionId !== question.questionId) return res.status(409).json({ error: "This question is no longer current.", attempt: publicAttempt(exam, attempt) });
   const selected = req.body?.selected;
   if (selected !== null && (!Number.isInteger(selected) || selected < 0 || selected >= question.options.length)) return res.status(400).json({ error: "Choose a valid answer or explicitly skip." });
+  const nextIndex = req.body?.index ?? attempt.index;
+  if (!Number.isInteger(nextIndex) || nextIndex < 0 || nextIndex >= exam.questions.length) return res.status(400).json({ error: "Choose a valid question." });
+  if (req.body?.marked !== undefined && typeof req.body.marked !== "boolean") return res.status(400).json({ error: "Invalid review mark." });
+  if (req.body?.submit !== undefined && req.body.submit !== true) return res.status(400).json({ error: "Invalid submit request." });
   const now = new Date();
-  const answers = [...attempt.answers, selected];
-  const index = attempt.index + 1;
-  const complete = index === exam.questions.length;
+  const answers = Array.from({ length: exam.questions.length }, (_, index) => attempt.answers[index] ?? null);
+  answers[attempt.index] = selected;
+  const marked = Array.from({ length: exam.questions.length }, (_, index) => Boolean(attempt.marked?.[index]));
+  if (req.body?.marked !== undefined) marked[attempt.index] = req.body.marked;
+  const visited = Array.from({ length: exam.questions.length }, (_, index) => Boolean(attempt.visited?.[index] || index === attempt.index));
+  visited[nextIndex] = true;
+  const complete = req.body?.submit === true;
   const score = complete ? scoreAnswers(exam, answers) : undefined;
   const updated = await GradedAttempt.findOneAndUpdate(
     { examId: exam.examId, userId: req.user.userId, status: "active", index: attempt.index, deadlineAt: { $gt: now } },
-    { $set: { answers, index, ...(complete ? { status: "submitted", completedAt: now, score, total: publicExam(exam).totalMarks } : {}) } },
+    { $set: { answers, marked, visited, index: nextIndex, ...(complete ? { status: "submitted", completedAt: now, score, total: publicExam(exam).totalMarks } : {}) } },
     { new: true },
   ).lean();
   if (!updated) {
@@ -250,7 +265,16 @@ async function recordIncident(req, res, exam) {
     { new: true },
   ).lean();
   if (!updated) return res.status(409).json({ error: "No active exam attempt." });
-  res.status(201).json({ recorded: true });
+  const warningCount = updated.incidents.filter((incident) => warningKinds.has(incident.kind)).length;
+  if (warningCount >= 3) {
+    const submitted = await GradedAttempt.findOneAndUpdate(
+      { examId: exam.examId, userId: req.user.userId, status: "active" },
+      { $set: { status: "submitted", completedAt: now, score: scoreAnswers(exam, updated.answers), total: publicExam(exam).totalMarks } },
+      { new: true },
+    ).lean();
+    return res.status(201).json({ recorded: true, attempt: publicAttempt(exam, submitted || updated) });
+  }
+  res.status(201).json({ recorded: true, attempt: publicAttempt(exam, updated) });
 }
 
 export default router;

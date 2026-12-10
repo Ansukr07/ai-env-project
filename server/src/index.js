@@ -22,6 +22,7 @@ import { createUser } from "./services/authRepository.js";
 import { seedDemoProctoredExam } from "./services/demoExam.js";
 import { User } from "./models/User.js";
 import { GradedExam } from "./models/GradedExam.js";
+import { GradedAttempt } from "./models/GradedAttempt.js";
 import { withAuditActor } from "./services/adminAudit.js";
 import { campusIpAllowed, parseCampusCidrs } from "./middleware/campusNetwork.js";
 
@@ -54,24 +55,35 @@ async function seedLocalDemoExams() {
   if (!student || !teacher) return;
   const now = Date.now();
   const day = 24 * 60 * 60 * 1000;
+  const retiredTitles = ["Demo exam: Campus sustainability basics", "Demo exam: Water and e-waste"];
+  const retired = await GradedExam.find({ ownerId: teacher.userId, title: { $in: retiredTitles } }).select("examId").lean();
+  if (retired.length) {
+    await GradedAttempt.deleteMany({ examId: { $in: retired.map((exam) => exam.examId) } });
+    await GradedExam.deleteMany({ ownerId: teacher.userId, title: { $in: retiredTitles } });
+  }
   const samples = [
     {
-      title: "Demo exam: Campus sustainability basics",
-      instructions: "This is a proctored sample assessment for exploring the exam flow. It does not carry course marks. Answer each question once; the timer continues after you leave the page. Use the local demo site to connect through its approved Docker network.",
+      title: "Proctored exam: Waste and recycling",
+      instructions: "Sample proctored exam for the local demo. It carries no course marks. Stay in the exam window, answer each question once, and use the local demo site through its approved Docker network.",
       opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
       questions: [
-        { prompt: "Which action best reduces single-use plastic on campus?", options: ["Carry a reusable water bottle", "Buy a new plastic bottle daily", "Use two disposable cups", "Throw bottles into general waste"], answer: 0, marks: 2 },
-        { prompt: "What should you check before putting an item in a recycling bin?", options: ["The current posted bin label", "The color of a nearby wall", "The weather forecast", "The size of your bag"], answer: 0, marks: 2 },
-        { prompt: "Which habit saves energy in an empty classroom?", options: ["Leave lights and fans running", "Switch off lights and fans", "Open every device", "Keep the projector on"], answer: 1, marks: 2 },
+        { prompt: "Which campus guidance should you follow when sorting a used container?", options: ["The current label on the collection bin", "A label from another campus", "The container color alone", "A guess based on its weight"], answer: 0, marks: 2 },
+        { prompt: "What is a useful first step before discarding a reusable item?", options: ["Check whether it can be repaired or donated", "Put it into general waste", "Hide it in a recycling bin", "Replace it immediately"], answer: 0, marks: 2 },
+        { prompt: "Which choice reduces disposable cup waste during a campus event?", options: ["Offer refill stations and reusable cups", "Hand out two cups per person", "Use only individually wrapped drinks", "Discard unused cups after setup"], answer: 0, marks: 2 },
+        { prompt: "What should you do if a recycling bin has no readable label?", options: ["Ask for the current collection guidance", "Assume every item is recyclable", "Leave waste beside the bin", "Use the nearest food bin"], answer: 0, marks: 2 },
+        { prompt: "Which action helps prevent contamination of a paper collection bin?", options: ["Keep food-soiled packaging out when the posted rules require it", "Mix food scraps with clean paper", "Add liquids to flatten the paper", "Ignore the posted collection rules"], answer: 0, marks: 2 },
       ],
     },
     {
-      title: "Demo exam: Water and e-waste",
-      instructions: "This is a proctored sample assessment for exploring the exam flow. It does not carry course marks. Use the local demo site to connect through its approved Docker network.",
+      title: "Proctored exam: Energy and water",
+      instructions: "Sample proctored exam for the local demo. It carries no course marks. The timer continues if you leave; focus changes are recorded for teacher review. Use the local demo site through its approved Docker network.",
       opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
       questions: [
-        { prompt: "What is the best response to a leaking campus tap?", options: ["Report it through the campus maintenance channel", "Ignore it", "Leave it running", "Cover it with paper"], answer: 0, marks: 2 },
-        { prompt: "Where should a broken phone battery be taken?", options: ["An approved e-waste collection point", "A regular paper bin", "A sink", "A food waste bin"], answer: 0, marks: 2 },
+        { prompt: "What should you do when you notice a leaking tap on campus?", options: ["Report it to campus maintenance", "Leave it for the next person", "Cover it with paper", "Turn on another tap"], answer: 0, marks: 2 },
+        { prompt: "Which action saves electricity after the last class leaves a room?", options: ["Switch off unused lights and fans", "Leave the projector warming up", "Keep every device charging", "Open the windows and leave fans on"], answer: 0, marks: 2 },
+        { prompt: "Why should a campus report a persistent water leak promptly?", options: ["It prevents avoidable water loss", "It changes the color of the tap", "It increases the room temperature", "It makes bins easier to sort"], answer: 0, marks: 2 },
+        { prompt: "Which daily habit can reduce water used at a washbasin?", options: ["Turn off the tap while applying soap", "Leave the tap running between uses", "Run water to cool the room", "Use the tap to rinse litter"], answer: 0, marks: 2 },
+        { prompt: "What is the best way to reduce energy use from idle equipment?", options: ["Shut down equipment when approved and no longer needed", "Leave all screens on overnight", "Use standby mode for every device forever", "Run unused equipment at full power"], answer: 0, marks: 2 },
       ],
     },
   ];
@@ -79,8 +91,7 @@ async function seedLocalDemoExams() {
     const exists = await GradedExam.exists({ ownerId: teacher.userId, title: sample.title });
     if (exists) {
       await GradedExam.updateOne({ ownerId: teacher.userId, title: sample.title },
-        { $set: { campusNetworkRequired: true, instructions: sample.instructions,
-          ...(sample.title === "Demo exam: Water and e-waste" ? { opensAt: sample.opensAt, closesAt: sample.closesAt } : {}) } });
+        { $set: { campusNetworkRequired: true, instructions: sample.instructions } });
       continue;
     }
     await GradedExam.create({ examId: randomUUID(), ownerId: teacher.userId, rosterUserIds: [student.userId],

@@ -7,5 +7,6 @@ COPY server/package.json ./server/package.json
 RUN pnpm install --frozen-lockfile
 COPY index.html vite.config.js ./
 COPY src ./src
+COPY public ./public
 EXPOSE 5173
 CMD ["pnpm", "dev", "--", "--host", "::"]

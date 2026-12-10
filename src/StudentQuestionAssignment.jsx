@@ -2,18 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Clock3 } from "lucide-react";
 import { api } from "./api.js";
 import { clockSkewMs, remainingSeconds } from "./assignmentTime.js";
+import ProctoredCamera from "./ProctoredCamera.jsx";
+import { useExamMedia } from "./useExamMedia.js";
 
-function ProctorGate({ otherTab, focusBlocked, warningCount, warningMax, onReturn }) {
-  return <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="proctor-gate-title"><section><h2 id="proctor-gate-title">{otherTab ? "This exam is open in another tab" : focusBlocked ? "You left the exam window" : "Fullscreen is required"}</h2><p>{otherTab ? "Close the other tab. Only one window can take a proctored exam." : focusBlocked ? `Leaving the exam was recorded. This is warning ${warningCount} of ${warningMax}.` : "The question stays hidden until the exam is fullscreen again."}</p>{!otherTab && <button type="button" className="dashboard-new" onClick={onReturn}>Return to the exam</button>}</section></div>;
+function ProctorGate({ otherTab, focusBlocked, mediaNeeded, warningCount, warningMax, onReturn }) {
+  return <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="proctor-gate-title"><section><h2 id="proctor-gate-title">{otherTab ? "This exam is open in another tab" : focusBlocked ? "You left the exam window" : mediaNeeded ? "Camera or microphone disconnected" : "Fullscreen is required"}</h2><p>{otherTab ? "Close the other tab. Only one window can take a proctored exam." : focusBlocked ? `Leaving the exam was recorded. This is warning ${warningCount} of ${warningMax}.` : mediaNeeded ? "Reconnect both devices to continue. This does not count as a proctoring warning." : "The question stays hidden until the exam is fullscreen again."}</p>{!otherTab && <button type="button" className="dashboard-new" onClick={onReturn}>{mediaNeeded ? "Reconnect devices" : "Return to the exam"}</button>}</section></div>;
 }
 
-function ExamDesk({ assignment, attempt, studentEmail, remaining, busy, blocked, otherTab, focusBlocked, warningCount, warningMax, autoSubmit, onSave, onBlock, onAcknowledge, onReturn }) {
+export function ExamDesk({ assignment, attempt, studentEmail, remaining, busy, blocked, otherTab, focusBlocked, mediaNeeded = false, warningCount, warningMax, autoSubmit, onSave, onBlock, onAcknowledge, onReturn }) {
   const [confirming, setConfirming] = useState(false);
   const question = attempt.questions[attempt.index];
   const selected = attempt.answers?.[attempt.index] ?? null;
   const marked = Boolean(attempt.marked?.[attempt.index]);
   const answeredCount = attempt.answers.filter((item) => item !== null && item !== undefined).length;
   const markedCount = attempt.marked.filter(Boolean).length;
+  const skippedCount = attempt.visited.filter((seen, index) => seen && index !== attempt.index && attempt.answers[index] == null).length;
   function go(index, extra = {}) {
     onSave({ questionId: question.questionId, selected, marked, index, ...extra });
   }
@@ -21,7 +24,7 @@ function ExamDesk({ assignment, attempt, studentEmail, remaining, busy, blocked,
     <header className="exam-topbar">
       <div><p>Proctored exam</p><strong>{assignment.title}</strong></div>
       <div className={`exam-clock${remaining <= 60 ? " is-urgent" : ""}`} role="timer" aria-label={`${formatTime(remaining)} remaining`}><Clock3 size={18} /><span>{formatTime(remaining)}</span><small>exam time left</small></div>
-      <div className="exam-candidate"><span>{studentEmail || "Signed-in student"}</span><small>{warningCount} / {warningMax} warnings{autoSubmit ? " · auto-submit at the limit" : ""}</small></div>
+      <div className="exam-candidate"><span>{studentEmail || "Signed-in student"}</span><small>Proctoring warnings: {warningCount} / {warningMax}{autoSubmit ? " · auto-submit at the limit" : ""}</small></div>
       <button type="button" className="exam-end" onClick={() => setConfirming(true)} disabled={busy || blocked}>End test</button>
     </header>
     <div className="exam-body">
@@ -33,21 +36,22 @@ function ExamDesk({ assignment, attempt, studentEmail, remaining, busy, blocked,
         <div className="exam-nav">
           <button type="button" onClick={() => go(Math.max(0, attempt.index - 1))} disabled={busy || blocked || attempt.index === 0}><ArrowLeft size={16} /> Previous</button>
           <button type="button" onClick={() => go(attempt.index, { clear: true, selected: null })} disabled={busy || blocked || selected === null}>Clear response</button>
+          <button type="button" onClick={() => go(Math.min(attempt.total - 1, attempt.index + 1), { selected: null })} disabled={busy || blocked}>Skip question</button>
           <button type="button" className="dashboard-new" onClick={() => attempt.index === attempt.total - 1 ? setConfirming(true) : go(attempt.index + 1)} disabled={busy || blocked}>{attempt.index === attempt.total - 1 ? "Review & submit" : "Save & next"} <ArrowRight size={16} /></button>
         </div>
       </div>
       <aside className="exam-palette" aria-label="Question palette">
         <h2>Questions</h2>
-        <p>{answeredCount} answered · {attempt.total - answeredCount} unanswered · {markedCount} marked</p>
+        <p>{answeredCount} answered · {skippedCount} skipped · {markedCount} marked</p>
         <div className="exam-grid">{attempt.questions.map((item, index) => {
           const status = ["exam-q", attempt.index === index ? "is-current" : "", attempt.marked?.[index] ? "is-marked" : "", attempt.answers?.[index] != null ? "is-answered" : "", attempt.visited?.[index] && attempt.answers?.[index] == null ? "is-seen" : ""].filter(Boolean).join(" ");
           return <button key={item.questionId} type="button" className={status} aria-label={`Question ${index + 1}`} aria-current={attempt.index === index ? "true" : undefined} onClick={() => go(index)} disabled={busy || blocked}>{index + 1}</button>;
         })}</div>
-        <ul className="exam-legend"><li><i className="is-answered" /> Answered</li><li><i className="is-seen" /> Seen</li><li><i className="is-marked" /> Review</li><li><i /> Not seen</li></ul>
+        <ul className="exam-legend"><li><i className="is-answered" /> Answered</li><li><i className="is-seen" /> Skipped</li><li><i className="is-marked" /> Marked</li><li><i /> Not seen</li></ul>
         <button type="button" onClick={onAcknowledge}>I am still here</button>
       </aside>
     </div>
-    {blocked && <ProctorGate otherTab={otherTab} focusBlocked={focusBlocked} warningCount={warningCount} warningMax={warningMax} onReturn={onReturn} />}
+    {blocked && <ProctorGate otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={mediaNeeded} warningCount={warningCount} warningMax={warningMax} onReturn={onReturn} />}
     {confirming && <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="exam-submit-title"><section><h2 id="exam-submit-title">Submit this exam?</h2><p>{answeredCount} of {attempt.total} questions have an answer. Unanswered questions are scored as skipped. You cannot change answers after you submit.</p><div className="exam-confirm-actions"><button type="button" onClick={() => setConfirming(false)}>Keep working</button><button type="button" className="dashboard-new" onClick={() => { setConfirming(false); go(attempt.index, { submit: true }); }} disabled={busy}>Submit exam</button></div></section></div>}
   </section>;
 }
@@ -58,6 +62,7 @@ function formatTime(seconds) {
 }
 
 export default function StudentQuestionAssignment({ postId, studentEmail, onClose, onSubmitted }) {
+  const media = useExamMedia();
   const [assignment, setAssignment] = useState(null);
   const [attempt, setAttempt] = useState(null);
   const [results, setResults] = useState(null);
@@ -86,6 +91,8 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
   const integrity = assignment?.integrity || { mode: "learning" };
   const secure = integrity.mode === "secure" || integrity.mode === "secure_strict";
   const blockCopy = secure && integrity.blockCopyPaste !== false;
+  useEffect(() => { if (!secure || results) media.stop(); }, [secure, results, media.stop]);
+  useEffect(() => { media.stop(); }, [postId, media.stop]);
 
   function rememberClock(data) {
     if (data?.serverNow) skew.current = clockSkewMs(data.serverNow);
@@ -261,6 +268,7 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
   async function start() {
     setBusy(true); setError("");
     try {
+      if (secure && !media.ready) { setError("Turn on a working camera and microphone before starting this proctored exam."); return; }
       if (secure && integrity.requireFullscreen) {
         const locked = await enterFullscreen();
         if (!locked) return;
@@ -297,6 +305,7 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
     enqueue(code);
   }
   async function returnToExam() {
+    if (secure && !media.ready && !(await media.enable())) return;
     setFocusBlocked(false);
     if (integrity.requireFullscreen && !document.fullscreenElement) await enterFullscreen();
   }
@@ -310,19 +319,20 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
   const warningMax = integrity.maxFocusLossWarnings || 3;
   const limits = assignment?.timeLimitsSeconds || [];
   const fullscreenRequired = secure && integrity.requireFullscreen && !fullscreenOn;
-  const proctorBlocked = Boolean(attempt && !results && (otherTab || focusBlocked || fullscreenRequired));
+  const proctorBlocked = Boolean(attempt && !results && (otherTab || focusBlocked || fullscreenRequired || (secure && !media.ready)));
 
   return <main id="main-content" className={`assignment-session-page${secure ? " is-secure" : ""}`} ref={shellRef}>
     <div className="assignment-session-wrap">
-      <button type="button" className="assignment-session-back" onClick={onClose}><ArrowLeft size={17} /> Back to assignments</button>
+      <button type="button" className="assignment-session-back" onClick={() => { media.stop(); onClose(); }}><ArrowLeft size={17} /> Back to assignments</button>
       {loading && <div className="assignment-session-card"><p>Opening assignment…</p></div>}
       {error && <div className="teacher-message is-error" role="alert"><span>{error}</span><button type="button" onClick={() => reloadProgress()} disabled={busy}>Retry</button></div>}
-      {assignment && !attempt && !results && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{assignment.teacher} · {assignment.questionCount} questions</p><h1>{assignment.title}</h1><p>{assignment.body}</p><div className="assignment-session-rule"><Clock3 size={20} /><span>{secure ? "One exam timer covers every question. You can move between questions, change an answer, and mark one for review. Unanswered questions are skipped when you submit or when time runs out." : `${limits.length ? `${Math.min(...limits)}${Math.min(...limits) === Math.max(...limits) ? "" : `–${Math.max(...limits)}`} seconds per question. ` : ""}The timer starts when each question opens and continues if you leave this page. Unanswered questions count as skipped when time runs out.`}</span></div>{secure && <p className="assignment-integrity-note">This exam is proctored. It opens in fullscreen, and only this tab can show it. Leaving the window, exiting fullscreen, or copying a question is recorded.{integrity.autoSubmitOnMaxViolations ? ` After ${warningMax} warnings the exam is submitted automatically.` : " Your teacher can review these signals."}</p>}<button className="dashboard-new" onClick={start} disabled={busy}>{busy ? "Starting…" : secure ? "Enter fullscreen and start" : "Start new assignment"}<ArrowRight size={17} /></button></section>}
-      {assignment && attempt?.mode === "exam" && !results && <ExamDesk assignment={assignment} attempt={attempt} studentEmail={studentEmail} remaining={remaining} busy={busy || gate.current} blocked={proctorBlocked} otherTab={otherTab} focusBlocked={focusBlocked} warningCount={warningCount} warningMax={warningMax} autoSubmit={integrity.autoSubmitOnMaxViolations} onSave={saveExam} onBlock={blockEvent} onAcknowledge={acknowledge} onReturn={returnToExam} />}
+      {assignment && !attempt && !results && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{assignment.teacher} · {assignment.questionCount} questions</p><h1>{assignment.title}</h1><p>{assignment.body}</p><div className="assignment-session-rule"><Clock3 size={20} /><span>{secure ? "One exam timer covers every question. You can move between questions, change an answer, and mark one for review. Unanswered questions are skipped when you submit or when time runs out." : `${limits.length ? `${Math.min(...limits)}${Math.min(...limits) === Math.max(...limits) ? "" : `–${Math.max(...limits)}`} seconds per question. ` : ""}The timer starts when each question opens and continues if you leave this page. Unanswered questions count as skipped when time runs out.`}</span></div>{secure && <p className="assignment-integrity-note">This exam is proctored. It opens in fullscreen, and only this tab can show it. Leaving the window, exiting fullscreen, or copying a question is recorded.{integrity.autoSubmitOnMaxViolations ? ` After ${warningMax} warnings the exam is submitted automatically.` : " Your teacher can review these signals."}</p>}{secure && <ProctoredCamera media={media} />}<button className="dashboard-new" onClick={start} disabled={busy || (secure && !media.ready)}>{busy ? "Starting…" : secure ? "Enter fullscreen and start" : "Start new assignment"}<ArrowRight size={17} /></button></section>}
+      {assignment && attempt && !results && secure && <ProctoredCamera media={media} active />}
+      {assignment && attempt?.mode === "exam" && !results && <ExamDesk assignment={assignment} attempt={attempt} studentEmail={studentEmail} remaining={remaining} busy={busy || gate.current} blocked={proctorBlocked} otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={secure && !media.ready} warningCount={warningCount} warningMax={warningMax} autoSubmit={integrity.autoSubmitOnMaxViolations} onSave={saveExam} onBlock={blockEvent} onAcknowledge={acknowledge} onReturn={returnToExam} />}
       {assignment && attempt && attempt.mode !== "exam" && <section className={`assignment-session-card assignment-session-question${secure ? " is-secure" : ""}`} aria-label={`Question ${attempt.index + 1} of ${attempt.total}`} onCopy={(event) => blockEvent(event, "copy_attempt")} onCut={(event) => blockEvent(event, "copy_attempt")} onPaste={(event) => blockEvent(event, "paste_attempt")} onContextMenu={(event) => blockEvent(event, "context_menu")}>
         {secure && integrity.watermark !== false && <div className="assignment-session-watermark" aria-hidden="true">{studentEmail || "Signed-in student"}</div>}
         {secure && <div className="assignment-integrity-banner" role="status"><span>Proctoring warnings: {warningCount} of {warningMax}.{integrity.autoSubmitOnMaxViolations ? " The exam submits automatically at the limit." : ""}</span><button type="button" onClick={acknowledge}>I am still here</button></div>}
-        {proctorBlocked && <ProctorGate otherTab={otherTab} focusBlocked={focusBlocked} warningCount={warningCount} warningMax={warningMax} onReturn={returnToExam} />}
+        {proctorBlocked && <ProctorGate otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={secure && !media.ready} warningCount={warningCount} warningMax={warningMax} onReturn={returnToExam} />}
         <div className="assignment-session-meta"><span>{assignment.title}</span><strong>Question {attempt.index + 1} of {attempt.total}</strong></div>
         <div className="assignment-session-progress" role="progressbar" aria-label="Assignment progress" aria-valuenow={attempt.index} aria-valuemin={0} aria-valuemax={attempt.total}><span style={{ width: `${attempt.index / attempt.total * 100}%` }} /></div>
         <div className={`assignment-session-timer${remaining <= 10 ? " is-urgent" : ""}`} role="timer" aria-label={`${remaining} seconds remaining`}><Clock3 size={18} /><strong>{formatTime(remaining)}</strong><span>remaining for this question</span></div>
