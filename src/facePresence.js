@@ -1,8 +1,9 @@
 export const PRESENCE_SAMPLE_MS = 1500;
-export const PRESENCE_MISSING_MS = 6000;
+export const PRESENCE_MISSING_MS = 2500;
 
-// Only consecutive, usable samples can establish a state. Ambiguous frames
-// never become an accusation or a server-side exam incident.
+// A covered lens and a missing face use the same grace period. One dark or
+// empty frame does not alert. Ambiguous frames (more than one face, or a
+// frame the detector cannot read) reset that timer.
 export function createPresenceTracker({ missingMs = PRESENCE_MISSING_MS, presentSamples = 2 } = {}) {
   let state = "uncertain";
   let firstMissingAt = null;
@@ -13,7 +14,7 @@ export function createPresenceTracker({ missingMs = PRESENCE_MISSING_MS, present
         firstMissingAt = null;
         consecutivePresent += 1;
         if (consecutivePresent >= presentSamples) state = "present";
-      } else if (result === "no-face") {
+      } else if (result === "no-face" || result === "dark") {
         consecutivePresent = 0;
         firstMissingAt ??= now;
         if (now - firstMissingAt >= missingMs) state = "not-visible";

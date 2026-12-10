@@ -4,12 +4,26 @@ import { api } from "./api.js";
 import { clockSkewMs, remainingSeconds } from "./assignmentTime.js";
 import ProctoredCamera from "./ProctoredCamera.jsx";
 import { useExamMedia } from "./useExamMedia.js";
+import { blockPageCapture, isCaptureKey, lockCaptureKeys, requestCloseOtherTabs, setExamSessionActive, subscribeSiteTabs } from "./examLock.js";
 
-function ProctorGate({ otherTab, focusBlocked, mediaNeeded, warningCount, warningMax, onReturn }) {
-  return <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="proctor-gate-title"><section><h2 id="proctor-gate-title">{otherTab ? "This exam is open in another tab" : focusBlocked ? "You left the exam window" : mediaNeeded ? "Camera or microphone disconnected" : "Fullscreen is required"}</h2><p>{otherTab ? "Close the other tab. Only one window can take a proctored exam." : focusBlocked ? `Leaving the exam was recorded. This is warning ${warningCount} of ${warningMax}.` : mediaNeeded ? "Reconnect both devices to continue. This does not count as a proctoring warning." : "The question stays hidden until the exam is fullscreen again."}</p>{!otherTab && <button type="button" className="dashboard-new" onClick={onReturn}>{mediaNeeded ? "Reconnect devices" : "Return to the exam"}</button>}</section></div>;
+function ProctorGate({ otherTab, focusBlocked, mediaNeeded, faceBlocked = false, captureBlocked = false, warningCount, warningMax, onReturn }) {
+  const title = otherTab ? "Close the other exam tab" : faceBlocked ? "Camera covered" : captureBlocked ? "Screenshot blocked" : focusBlocked ? "You left the exam window" : mediaNeeded ? "Camera or microphone disconnected" : "Fullscreen is required";
+  const body = otherTab
+    ? "Another EcoGyaan tab is open. Close it and stay on this exam. This page cannot close tabs on other websites."
+    : faceBlocked
+      ? `The camera cannot see a face. Uncover the lens and look at it. This is warning ${warningCount} of ${warningMax}.`
+      : captureBlocked
+        ? "Screenshot and screen-share shortcuts are blocked in this window. The attempt was recorded."
+        : focusBlocked
+          ? `Leaving the exam was recorded. This is warning ${warningCount} of ${warningMax}.`
+          : mediaNeeded
+            ? "Reconnect both devices to continue. This does not count as a proctoring warning."
+            : "The question stays hidden until the exam is fullscreen again.";
+  const label = faceBlocked ? "My face is back in view" : mediaNeeded ? "Reconnect devices" : "Return to the exam";
+  return <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="proctor-gate-title"><section><h2 id="proctor-gate-title">{title}</h2><p>{body}</p><button type="button" className="dashboard-new" onClick={onReturn}>{label}</button></section></div>;
 }
 
-export function ExamDesk({ assignment, attempt, studentEmail, remaining, busy, blocked, otherTab, focusBlocked, mediaNeeded = false, warningCount, warningMax, autoSubmit, onSave, onBlock, onAcknowledge, onReturn }) {
+export function ExamDesk({ assignment, attempt, studentEmail, remaining, busy, blocked, otherTab, focusBlocked, mediaNeeded = false, faceBlocked = false, captureBlocked = false, camera = null, warningCount, warningMax, autoSubmit, onSave, onBlock, onAcknowledge, onReturn }) {
   const [confirming, setConfirming] = useState(false);
   const question = attempt.questions[attempt.index];
   const selected = attempt.answers?.[attempt.index] ?? null;
@@ -34,24 +48,27 @@ export function ExamDesk({ assignment, attempt, studentEmail, remaining, busy, b
         <div className="exam-watermark" aria-hidden="true">{studentEmail || "Signed-in student"}</div>
         <div className="assignment-session-options" role="radiogroup" aria-label="Answer choices">{question.options.map((option, index) => <label key={index} className={selected === index ? "is-selected" : ""}><input type="radio" name="exam-answer" checked={selected === index} onChange={() => onSave({ questionId: question.questionId, selected: index, marked, index: attempt.index })} disabled={busy || blocked} /><span>{String.fromCharCode(65 + index)}</span>{option}</label>)}</div>
         <div className="exam-nav">
-          <button type="button" onClick={() => go(Math.max(0, attempt.index - 1))} disabled={busy || blocked || attempt.index === 0}><ArrowLeft size={16} /> Previous</button>
-          <button type="button" onClick={() => go(attempt.index, { clear: true, selected: null })} disabled={busy || blocked || selected === null}>Clear response</button>
-          <button type="button" onClick={() => go(Math.min(attempt.total - 1, attempt.index + 1), { selected: null })} disabled={busy || blocked}>Skip question</button>
-          <button type="button" className="dashboard-new" onClick={() => attempt.index === attempt.total - 1 ? setConfirming(true) : go(attempt.index + 1)} disabled={busy || blocked}>{attempt.index === attempt.total - 1 ? "Review & submit" : "Save & next"} <ArrowRight size={16} /></button>
+          <div className="exam-nav-group">
+            <button type="button" onClick={() => go(Math.max(0, attempt.index - 1))} disabled={busy || blocked || attempt.index === 0}><ArrowLeft size={16} /> Previous</button>
+            <button type="button" onClick={() => go(attempt.index, { clear: true, selected: null })} disabled={busy || blocked || selected === null}>Clear response</button>
+            <button type="button" onClick={() => { const next = Math.min(attempt.total - 1, attempt.index + 1); if (next === attempt.index) setConfirming(true); else go(next, selected == null ? { selected: null } : {}); }} disabled={busy || blocked}>Skip question</button>
+          </div>
+          <button type="button" className="exam-next" onClick={() => attempt.index === attempt.total - 1 ? setConfirming(true) : go(attempt.index + 1)} disabled={busy || blocked}>{attempt.index === attempt.total - 1 ? "Review & submit" : "Save & next"} <ArrowRight size={16} /></button>
         </div>
       </div>
       <aside className="exam-palette" aria-label="Question palette">
+        {camera}
         <h2>Questions</h2>
         <p>{answeredCount} answered · {skippedCount} skipped · {markedCount} marked</p>
         <div className="exam-grid">{attempt.questions.map((item, index) => {
-          const status = ["exam-q", attempt.index === index ? "is-current" : "", attempt.marked?.[index] ? "is-marked" : "", attempt.answers?.[index] != null ? "is-answered" : "", attempt.visited?.[index] && attempt.answers?.[index] == null ? "is-seen" : ""].filter(Boolean).join(" ");
+          const status = ["exam-q", attempt.index === index ? "is-current" : "", attempt.marked?.[index] ? "is-marked" : "", attempt.answers?.[index] != null ? "is-answered" : "", index !== attempt.index && attempt.visited?.[index] && attempt.answers?.[index] == null ? "is-seen" : ""].filter(Boolean).join(" ");
           return <button key={item.questionId} type="button" className={status} aria-label={`Question ${index + 1}`} aria-current={attempt.index === index ? "true" : undefined} onClick={() => go(index)} disabled={busy || blocked}>{index + 1}</button>;
         })}</div>
         <ul className="exam-legend"><li><i className="is-answered" /> Answered</li><li><i className="is-seen" /> Skipped</li><li><i className="is-marked" /> Marked</li><li><i /> Not seen</li></ul>
-        <button type="button" onClick={onAcknowledge}>I am still here</button>
+        <button type="button" className="exam-ack" onClick={onAcknowledge}>I am still here</button>
       </aside>
     </div>
-    {blocked && <ProctorGate otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={mediaNeeded} warningCount={warningCount} warningMax={warningMax} onReturn={onReturn} />}
+    {blocked && <ProctorGate otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={mediaNeeded} faceBlocked={faceBlocked} captureBlocked={captureBlocked} warningCount={warningCount} warningMax={warningMax} onReturn={onReturn} />}
     {confirming && <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="exam-submit-title"><section><h2 id="exam-submit-title">Submit this exam?</h2><p>{answeredCount} of {attempt.total} questions have an answer. Unanswered questions are scored as skipped. You cannot change answers after you submit.</p><div className="exam-confirm-actions"><button type="button" onClick={() => setConfirming(false)}>Keep working</button><button type="button" className="dashboard-new" onClick={() => { setConfirming(false); go(attempt.index, { submit: true }); }} disabled={busy}>Submit exam</button></div></section></div>}
   </section>;
 }
@@ -75,6 +92,12 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
   const [fullscreenOn, setFullscreenOn] = useState(false);
   const [focusBlocked, setFocusBlocked] = useState(false);
   const [otherTab, setOtherTab] = useState(false);
+  const [peerTabs, setPeerTabs] = useState(0);
+  const [presence, setPresence] = useState("uncertain");
+  const [detectorReady, setDetectorReady] = useState(false);
+  const [faceHold, setFaceHold] = useState(false);
+  const [captureBlocked, setCaptureBlocked] = useState(false);
+  const presenceRef = useRef("uncertain");
   const expiryPending = useRef(false);
   const gate = useRef(false);
   const skew = useRef(0);
@@ -168,8 +191,9 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
     return () => window.clearInterval(interval);
   }, [secure, attempt?.question?.questionId, results, postId]);
 
+  const examRunning = Boolean(secure && attempt && !results);
   useEffect(() => {
-    if (!secure || !attempt || results) return undefined;
+    if (!examRunning) return undefined;
     if (!navigator.locks?.request) return undefined;
     let release = () => {};
     let stopped = false;
@@ -183,7 +207,7 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
       return new Promise((resolve) => { release = resolve; });
     }).catch(() => {});
     return () => { stopped = true; release(); };
-  }, [secure, attempt?.question?.questionId, results, postId]);
+  }, [examRunning, postId]);
 
   useEffect(() => {
     if (!attempt || results) return undefined;
@@ -213,27 +237,30 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
       if (active) sawFullscreen.current = true;
       else if (sawFullscreen.current) enqueue("fullscreen_exit");
     };
-    const onPrint = () => { if (secure) enqueue("print_attempt"); };
     const onKey = (event) => {
       if (!secure) return;
       const key = event.key.toLowerCase();
-      if ((event.ctrlKey || event.metaKey) && ["c", "x", "p", "s", "u"].includes(key)) {
+      if ((event.ctrlKey || event.metaKey) && ["c", "x"].includes(key)) {
         event.preventDefault();
-        enqueue(key === "p" ? "print_attempt" : "copy_attempt");
+        enqueue("copy_attempt");
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pageshow", onPageShow);
     document.addEventListener("fullscreenchange", onFullscreen);
-    window.addEventListener("beforeprint", onPrint);
     window.addEventListener("keydown", onKey);
     setFullscreenOn(Boolean(document.fullscreenElement));
+    const releaseCapture = secure ? blockPageCapture((kind) => {
+      enqueue(kind === "print" ? "print_attempt" : kind === "screen" ? "screen_capture_attempt" : "screenshot_attempt");
+      setCaptureBlocked(true);
+    }) : () => {};
+    if (secure) void lockCaptureKeys();
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pageshow", onPageShow);
       document.removeEventListener("fullscreenchange", onFullscreen);
-      window.removeEventListener("beforeprint", onPrint);
       window.removeEventListener("keydown", onKey);
+      releaseCapture();
     };
   }, [attempt?.question?.questionId, results, secure, postId]);
 
@@ -265,10 +292,23 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
       return false;
     }
   }
+  function onPresence(next) {
+    const previous = presenceRef.current;
+    presenceRef.current = next.state;
+    setPresence(next.state);
+    setDetectorReady(Boolean(next.detectorReady));
+    if (secure && attemptRef.current && !results && next.state === "not-visible" && previous !== "not-visible") {
+      enqueue("camera_covered");
+      setFaceHold(true);
+    }
+  }
   async function start() {
     setBusy(true); setError("");
     try {
+      if (secure && peerTabs > 0) { setError("Close the other EcoGyaan tab before starting. This page cannot close tabs on other websites."); requestCloseOtherTabs(); return; }
       if (secure && !media.ready) { setError("Turn on a working camera and microphone before starting this proctored exam."); return; }
+      if (secure && presence === "not-visible") { setError("Uncover the camera and wait until your face is in view."); return; }
+      if (secure && detectorReady && presence !== "present") { setError("Wait until one face is in the camera view, then start."); return; }
       if (secure && integrity.requireFullscreen) {
         const locked = await enterFullscreen();
         if (!locked) return;
@@ -305,9 +345,21 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
     enqueue(code);
   }
   async function returnToExam() {
+    if (secure && presenceRef.current === "not-visible") {
+      setError("Uncover the camera and wait until your face is in view.");
+      return;
+    }
+    if (peerTabs > 0) {
+      setError("Close the other EcoGyaan tab first.");
+      return;
+    }
     if (secure && !media.ready && !(await media.enable())) return;
+    setOtherTab(false);
     setFocusBlocked(false);
+    setFaceHold(false);
+    setCaptureBlocked(false);
     if (integrity.requireFullscreen && !document.fullscreenElement) await enterFullscreen();
+    if (secure) void lockCaptureKeys();
   }
   function acknowledge() {
     ackUntil.current = Date.now() + 30000;
@@ -315,24 +367,29 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
     void flushIntegrity();
   }
 
+  useEffect(() => subscribeSiteTabs((state) => { setPeerTabs(state.peerCount); if (secure && attempt && !results && state.peerCount > 0) setOtherTab(true); }), [secure, attempt, results]);
+  useEffect(() => { setExamSessionActive(Boolean(secure && attempt && !results)); return () => setExamSessionActive(false); }, [secure, attempt, results]);
+
   const warningCount = summary?.warningCount || 0;
   const warningMax = integrity.maxFocusLossWarnings || 3;
   const limits = assignment?.timeLimitsSeconds || [];
   const fullscreenRequired = secure && integrity.requireFullscreen && !fullscreenOn;
-  const proctorBlocked = Boolean(attempt && !results && (otherTab || focusBlocked || fullscreenRequired || (secure && !media.ready)));
+  const faceBlocked = Boolean(secure && faceHold);
+  const proctorBlocked = Boolean(attempt && !results && (otherTab || focusBlocked || fullscreenRequired || faceBlocked || captureBlocked || (secure && !media.ready)));
+  const camera = secure ? <ProctoredCamera media={media} active={Boolean(attempt && !results)} onPresence={onPresence} pip={Boolean(attempt && !results)} /> : null;
 
   return <main id="main-content" className={`assignment-session-page${secure ? " is-secure" : ""}`} ref={shellRef}>
     <div className="assignment-session-wrap">
       <button type="button" className="assignment-session-back" onClick={() => { media.stop(); onClose(); }}><ArrowLeft size={17} /> Back to assignments</button>
       {loading && <div className="assignment-session-card"><p>Opening assignment…</p></div>}
       {error && <div className="teacher-message is-error" role="alert"><span>{error}</span><button type="button" onClick={() => reloadProgress()} disabled={busy}>Retry</button></div>}
-      {assignment && !attempt && !results && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{assignment.teacher} · {assignment.questionCount} questions</p><h1>{assignment.title}</h1><p>{assignment.body}</p><div className="assignment-session-rule"><Clock3 size={20} /><span>{secure ? "One exam timer covers every question. You can move between questions, change an answer, and mark one for review. Unanswered questions are skipped when you submit or when time runs out." : `${limits.length ? `${Math.min(...limits)}${Math.min(...limits) === Math.max(...limits) ? "" : `–${Math.max(...limits)}`} seconds per question. ` : ""}The timer starts when each question opens and continues if you leave this page. Unanswered questions count as skipped when time runs out.`}</span></div>{secure && <p className="assignment-integrity-note">This exam is proctored. It opens in fullscreen, and only this tab can show it. Leaving the window, exiting fullscreen, or copying a question is recorded.{integrity.autoSubmitOnMaxViolations ? ` After ${warningMax} warnings the exam is submitted automatically.` : " Your teacher can review these signals."}</p>}{secure && <ProctoredCamera media={media} />}<button className="dashboard-new" onClick={start} disabled={busy || (secure && !media.ready)}>{busy ? "Starting…" : secure ? "Enter fullscreen and start" : "Start new assignment"}<ArrowRight size={17} /></button></section>}
-      {assignment && attempt && !results && secure && <ProctoredCamera media={media} active />}
-      {assignment && attempt?.mode === "exam" && !results && <ExamDesk assignment={assignment} attempt={attempt} studentEmail={studentEmail} remaining={remaining} busy={busy || gate.current} blocked={proctorBlocked} otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={secure && !media.ready} warningCount={warningCount} warningMax={warningMax} autoSubmit={integrity.autoSubmitOnMaxViolations} onSave={saveExam} onBlock={blockEvent} onAcknowledge={acknowledge} onReturn={returnToExam} />}
+      {assignment && !attempt && !results && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{assignment.teacher} · {assignment.questionCount} questions</p><h1>{assignment.title}</h1><p>{assignment.body}</p><div className="assignment-session-rule"><Clock3 size={20} /><span>{secure ? "One exam timer covers every question. You can move between questions, change an answer, and mark one for review. Unanswered questions are skipped when you submit or when time runs out." : `${limits.length ? `${Math.min(...limits)}${Math.min(...limits) === Math.max(...limits) ? "" : `–${Math.max(...limits)}`} seconds per question. ` : ""}The timer starts when each question opens and continues if you leave this page. Unanswered questions count as skipped when time runs out.`}</span></div>{secure && <p className="assignment-integrity-note">Close every other browser tab, then start from this one. Other EcoGyaan tabs have to be closed before the exam opens. This page cannot close tabs on other websites. The exam stays fullscreen. Screenshot keys and screen sharing from this page are blocked, and leaving the window or covering the camera is recorded.{integrity.autoSubmitOnMaxViolations ? ` After ${warningMax} warnings the exam is submitted automatically.` : " Your teacher can review these signals."}</p>}{secure && peerTabs > 0 && <p className="teacher-message is-error" role="alert">Another EcoGyaan tab is open. Close it to start. <button type="button" onClick={requestCloseOtherTabs}>Ask that tab to close</button></p>}{secure && !attempt && camera}<button className="dashboard-new" onClick={start} disabled={busy || (secure && (!media.ready || peerTabs > 0 || presence === "not-visible" || (detectorReady && presence !== "present")))}>{busy ? "Starting…" : secure ? "Enter fullscreen and start" : "Start new assignment"}<ArrowRight size={17} /></button></section>}
+      {assignment && attempt?.mode === "exam" && !results && <ExamDesk assignment={assignment} attempt={attempt} studentEmail={studentEmail} remaining={remaining} busy={busy || gate.current} blocked={proctorBlocked} otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={secure && !media.ready} faceBlocked={faceBlocked} captureBlocked={captureBlocked} camera={camera} warningCount={warningCount} warningMax={warningMax} autoSubmit={integrity.autoSubmitOnMaxViolations} onSave={saveExam} onBlock={blockEvent} onAcknowledge={acknowledge} onReturn={returnToExam} />}
       {assignment && attempt && attempt.mode !== "exam" && <section className={`assignment-session-card assignment-session-question${secure ? " is-secure" : ""}`} aria-label={`Question ${attempt.index + 1} of ${attempt.total}`} onCopy={(event) => blockEvent(event, "copy_attempt")} onCut={(event) => blockEvent(event, "copy_attempt")} onPaste={(event) => blockEvent(event, "paste_attempt")} onContextMenu={(event) => blockEvent(event, "context_menu")}>
         {secure && integrity.watermark !== false && <div className="assignment-session-watermark" aria-hidden="true">{studentEmail || "Signed-in student"}</div>}
         {secure && <div className="assignment-integrity-banner" role="status"><span>Proctoring warnings: {warningCount} of {warningMax}.{integrity.autoSubmitOnMaxViolations ? " The exam submits automatically at the limit." : ""}</span><button type="button" onClick={acknowledge}>I am still here</button></div>}
-        {proctorBlocked && <ProctorGate otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={secure && !media.ready} warningCount={warningCount} warningMax={warningMax} onReturn={returnToExam} />}
+        {secure && camera}
+        {proctorBlocked && <ProctorGate otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={secure && !media.ready} faceBlocked={faceBlocked} captureBlocked={captureBlocked} warningCount={warningCount} warningMax={warningMax} onReturn={returnToExam} />}
         <div className="assignment-session-meta"><span>{assignment.title}</span><strong>Question {attempt.index + 1} of {attempt.total}</strong></div>
         <div className="assignment-session-progress" role="progressbar" aria-label="Assignment progress" aria-valuenow={attempt.index} aria-valuemin={0} aria-valuemax={attempt.total}><span style={{ width: `${attempt.index / attempt.total * 100}%` }} /></div>
         <div className={`assignment-session-timer${remaining <= 10 ? " is-urgent" : ""}`} role="timer" aria-label={`${remaining} seconds remaining`}><Clock3 size={18} /><strong>{formatTime(remaining)}</strong><span>remaining for this question</span></div>

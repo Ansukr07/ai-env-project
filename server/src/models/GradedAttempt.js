@@ -16,7 +16,7 @@ const gradedAttemptSchema = new mongoose.Schema({
   incidents: [{
     _id: false,
     incidentId: { type: String, required: true },
-    kind: { type: String, enum: ["visibility-hidden", "focus-lost", "fullscreen-exit", "copy-attempt", "paste-attempt", "context-menu", "reconnect"], required: true },
+    kind: { type: String, enum: ["visibility-hidden", "focus-lost", "fullscreen-exit", "copy-attempt", "paste-attempt", "context-menu", "reconnect", "camera-covered", "screenshot-attempt", "screen-capture-attempt", "print-attempt"], required: true },
     receivedAt: { type: Date, required: true },
     decision: { type: String, enum: ["cleared", "concern"] },
     reviewReason: String,

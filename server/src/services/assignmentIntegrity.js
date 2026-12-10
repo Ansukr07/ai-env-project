@@ -2,7 +2,8 @@ const MODES = new Set(["learning", "secure", "secure_strict"]);
 const REVEAL = new Set(["immediate", "after_submit", "after_due"]);
 export const INTEGRITY_CODES = new Set([
   "focus_lost", "focus_restored", "fullscreen_exit", "fullscreen_denied", "copy_attempt", "paste_attempt",
-  "context_menu", "print_attempt", "devtools_suspect", "heartbeat", "heartbeat_miss", "multi_tab_suspect",
+  "context_menu", "print_attempt", "screenshot_attempt", "screen_capture_attempt", "camera_covered",
+  "devtools_suspect", "heartbeat", "heartbeat_miss", "multi_tab_suspect",
   "violation_threshold", "accessibility_ack",
 ]);
 const DEDUCTIONS = {
@@ -11,6 +12,9 @@ const DEDUCTIONS = {
   fullscreen_denied: 3,
   copy_attempt: 5,
   print_attempt: 8,
+  screenshot_attempt: 8,
+  screen_capture_attempt: 8,
+  camera_covered: 6,
   paste_attempt: 1,
   context_menu: 1,
   heartbeat_miss: 2,
@@ -92,6 +96,8 @@ export function emptySummary() {
     fullscreenDeniedCount: 0,
     copyAttemptCount: 0,
     printAttemptCount: 0,
+    captureAttemptCount: 0,
+    cameraCoveredCount: 0,
     criticalCount: 0,
     warningCount: 0,
     score: 100,
@@ -114,10 +120,12 @@ export function summarizeIntegrity(events) {
     if (event.code === "fullscreen_denied") summary.fullscreenDeniedCount += 1;
     if (event.code === "copy_attempt") summary.copyAttemptCount += 1;
     if (event.code === "print_attempt") summary.printAttemptCount += 1;
+    if (event.code === "screenshot_attempt" || event.code === "screen_capture_attempt") summary.captureAttemptCount += 1;
+    if (event.code === "camera_covered") summary.cameraCoveredCount += 1;
     if (event.code === "violation_threshold" || event.code === "multi_tab_suspect") summary.criticalCount += 1;
     summary.score -= DEDUCTIONS[event.code] || 0;
   }
-  summary.warningCount = summary.focusLossCount + summary.fullscreenExitCount + summary.fullscreenDeniedCount + summary.copyAttemptCount + summary.printAttemptCount;
+  summary.warningCount = summary.focusLossCount + summary.fullscreenExitCount + summary.fullscreenDeniedCount + summary.copyAttemptCount + summary.printAttemptCount + summary.captureAttemptCount + summary.cameraCoveredCount;
   summary.score = Math.max(0, summary.score);
   return summary;
 }

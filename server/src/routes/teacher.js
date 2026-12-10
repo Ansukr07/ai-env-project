@@ -7,6 +7,9 @@ import { archiveClassroomPost, createClassroomPost, listClassroomPosts, restoreC
 import { recordAdminAction } from "../services/adminAudit.js";
 import mongoose from "mongoose";
 import { AssignmentCompletion } from "../models/AssignmentCompletion.js";
+import { GradedExam } from "../models/GradedExam.js";
+import { GradedAttempt } from "../models/GradedAttempt.js";
+import { User } from "../models/User.js";
 import { usersByIds } from "../services/authRepository.js";
 import { getClassroomPostForOwner } from "../services/classroomRepository.js";
 import { listAttemptsForPost, listScoredCompletions } from "./student.js";
@@ -49,6 +52,76 @@ router.delete("/classes/:classId/members/:userId", asyncHandler(async (req, res)
   if (!removed) return res.status(404).json({ error: "Class member not found." });
   await recordAdminAction("class.member.remove", "class", req.params.classId);
   res.status(204).end();
+}));
+
+router.get("/reports", asyncHandler(async (req, res) => {
+  const posts = (await listClassroomPosts(true)).filter((post) => post.ownerId === req.user.userId && post.kind === "assignment");
+  const assignments = [];
+  for (const post of posts) {
+    const [completions, attempts] = await Promise.all([listScoredCompletions(post.postId), listAttemptsForPost(post.postId)]);
+    const attemptByUser = new Map(attempts.map((attempt) => [attempt.userId, attempt]));
+    const completionByUser = new Map(completions.map((record) => [record.userId, record]));
+    const userIds = [...new Set([...attemptByUser.keys(), ...completionByUser.keys()])];
+    const people = await usersByIds(userIds);
+    assignments.push({
+      postId: post.postId,
+      title: post.title,
+      status: post.status,
+      questionCount: post.questions?.length || 0,
+      attempts: userIds.map((userId) => {
+        const attempt = attemptByUser.get(userId);
+        const completion = completionByUser.get(userId);
+        const person = people.get(userId);
+        return {
+          name: person?.name || "Student",
+          email: person?.email || "",
+          status: attempt?.status || (completion ? "submitted" : "unknown"),
+          score: completion?.score ?? null,
+          total: completion?.total ?? post.questions?.length ?? null,
+          completedAt: completion?.completedAt ?? null,
+          integritySummary: attempt?.integritySummary || null,
+          events: (attempt?.integrityEvents || []).slice(-200).map((event) => ({ code: event.code, at: event.at })),
+          items: teacherItems(post, completion || attempt),
+        };
+      }),
+    });
+  }
+  const exams = [];
+  if (mongoose.connection.readyState === 1) {
+    const owned = await GradedExam.find({ ownerId: req.user.userId }).sort({ createdAt: -1 }).lean();
+    for (const exam of owned) {
+      const attempts = await GradedAttempt.find({ examId: exam.examId }).sort({ startedAt: 1 }).lean();
+      const students = await User.find({ userId: { $in: attempts.map((item) => item.userId) } }).select("userId name email").lean();
+      const studentById = new Map(students.map((student) => [student.userId, student]));
+      const totalMarks = exam.questions.reduce((total, question) => total + question.marks, 0);
+      exams.push({
+        examId: exam.examId,
+        title: exam.title,
+        closesAt: exam.closesAt,
+        marksReleased: Boolean(exam.releasedAt),
+        questionCount: exam.questions.length,
+        totalMarks,
+        attempts: attempts.map((attempt) => ({
+          name: studentById.get(attempt.userId)?.name || "Student",
+          email: studentById.get(attempt.userId)?.email || "",
+          status: attempt.status,
+          startedAt: attempt.startedAt,
+          completedAt: attempt.completedAt ?? null,
+          score: attempt.status === "active" ? null : attempt.score ?? null,
+          total: attempt.total ?? totalMarks,
+          incidents: (attempt.incidents || []).map(({ kind, receivedAt, decision, reviewReason }) => ({ kind, receivedAt, decision: decision || null, reviewReason: reviewReason || "" })),
+          items: exam.questions.map((question, index) => ({
+            prompt: question.prompt,
+            options: question.options,
+            selected: attempt.answers?.[index] ?? null,
+            correct: question.answer,
+            marks: question.marks,
+          })),
+        })),
+      });
+    }
+  }
+  res.set("Cache-Control", "no-store").json({ assignments, exams });
 }));
 
 router.get("/workspace", asyncHandler(async (_req, res) => {

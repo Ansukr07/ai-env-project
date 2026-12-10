@@ -29,9 +29,17 @@ import StudentQuestionAssignment from "./StudentQuestionAssignment.jsx";
 import StudentGradedExams from "./StudentGradedExams.jsx";
 import AuthScreen from "./AuthScreen.jsx";
 import { api, clearSessionShortcuts, forgetSavedSessionId, pruneSessionShortcuts, readActiveSessionId, saveActiveSessionId, setUnauthorizedHandler } from "./api.js";
+import { dismissCloseRequest, examSessionActive, subscribeSiteTabs } from "./examLock.js";
 import { useFreshData } from "./useFreshData.js";
 const ResultsAnalysis = lazy(() => import("./StudentCharts.jsx").then((module) => ({ default: module.ResultsAnalysis })));
 const DashboardTopicChart = lazy(() => import("./StudentCharts.jsx").then((module) => ({ default: module.DashboardTopicChart })));
+
+function ExamTabNotice() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => subscribeSiteTabs((state) => setOpen(Boolean(state.closeRequested) && !examSessionActive())), []);
+  if (!open) return null;
+  return <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="close-tab-title"><section><h2 id="close-tab-title">Close this tab</h2><p>An exam is starting in another EcoGyaan tab. Close this tab so the exam can open. Tabs on other websites have to be closed by you; a website cannot close them.</p><button type="button" className="dashboard-new" onClick={() => window.close()}>Close this tab</button><button type="button" onClick={dismissCloseRequest}>Stay on this tab</button></section></div>;
+}
 
 const categoryDetails = {
   waste: { short: "Waste & recycling", icon: "01" },
@@ -899,6 +907,7 @@ export default function App() {
   return (
     <div className="app-frame">
       <a className="skip-link" href="#main-content">Skip to main content</a>
+      <ExamTabNotice />
       <Header onRestart={view === "quiz" || view === "feedback" || view === "results" ? returnHome : null} onStaff={(view === "landing" || view === "dashboard") && authUser?.role !== "student" ? showTeacher : null} onDashboard={view === "landing" ? () => authUser?.role === "teacher" ? showTeacher() : showDashboard() : null} onSignIn={!authUser && view === "landing" ? showSignIn : null} onSignOut={authUser && (view === "dashboard" || view === "teacher" || view === "staff") ? signOut : null} user={authUser && (view === "dashboard" || view === "teacher") ? authUser : null} mode={view === "staff" || view === "teacher" ? "staff" : view === "dashboard" ? "dashboard" : view === "landing" ? "student" : "flow"} compact={view !== "landing"} />
       {memoryDemo && <p className="memory-demo-banner" role="status">Local demo mode: accounts, assignments, and practice reset when the API restarts. Configure MongoDB to verify persistence.</p>}
       {(authLoading || resumeLoading) && accountRequired && <main id="main-content" className="auth-loading">Opening your workspace…</main>}
