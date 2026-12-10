@@ -41,7 +41,7 @@ docker compose up --build
 
 Open <http://localhost:5173>. Vite forwards `/api` calls to Express; Express uses MongoDB for persistence and calls the FastAPI generator and the Bloom RAG service over the private Compose network. Generation stays unavailable until a provider key is configured. Set `GROQ_API_KEY` for the RAG service, or `LLM_PROVIDER=openai_compatible` with `LLM_API_KEY`. The RAG container reads `Corpus/` into Chroma on startup unless `ECOGYAAN_INGEST_CORPUS=0`. Stop the stack with `Ctrl+C`; run `docker compose down` to stop it later. MongoDB data remains in the named `mongo-data` volume. Use `docker compose down -v` only when you intend to erase that data.
 
-The local Compose demo uses the student account configured in `server/.env`. Sign in, open **Dashboard → Exams**, and choose either seeded proctored sample exam. They are practice examples and do not carry course marks. Compose runs the API in development mode so the session cookie works on local HTTP; hosted production sessions still require HTTPS.
+The local Compose demo uses the student account configured in `server/.env`. Sign in, open **Dashboard → Exams**, and choose from five seeded proctored sample exams covering waste, water and energy, e-waste, plastics, and campus resource choices. They are practice examples and do not carry course marks. Compose runs the API in development mode so the session cookie works on local HTTP; hosted production sessions still require HTTPS.
 
 ### Run without Docker
 

@@ -86,6 +86,42 @@ async function seedLocalDemoExams() {
         { prompt: "What is the best way to reduce energy use from idle equipment?", options: ["Shut down equipment when approved and no longer needed", "Leave all screens on overnight", "Use standby mode for every device forever", "Run unused equipment at full power"], answer: 0, marks: 2 },
       ],
     },
+    {
+      title: "Proctored exam: E-waste and repair",
+      instructions: "Sample proctored exam for the local demo. It carries no course marks. Use the approved campus network, keep your camera and microphone on, and follow the exam instructions.",
+      opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
+      questions: [
+        { prompt: "Before donating a working laptop, what should you do with its stored personal files?", options: ["Leave them for the next owner", "Back them up and securely erase the device", "Delete only the desktop icons", "Remove the battery without checking the data"], answer: 1, marks: 2 },
+        { prompt: "A campus printer stops working because one replaceable part has failed. What is a sensible first step?", options: ["Discard the whole printer immediately", "Hide it in a general waste bin", "Ask whether the part can be repaired or replaced", "Keep printing until it overheats"], answer: 2, marks: 2 },
+        { prompt: "Where should a damaged rechargeable battery go?", options: ["Into a regular paper bin", "Into a drain", "Into an ordinary food-waste bin", "To the campus collection point or approved handler"], answer: 3, marks: 2 },
+        { prompt: "Why is a campus collection program useful for unwanted electronics?", options: ["It can route devices to reuse or approved recycling", "It guarantees every device is safe to throw away", "It makes data removal unnecessary", "It turns all plastics into food waste"], answer: 0, marks: 2 },
+        { prompt: "What should you check before buying a replacement device for a minor fault?", options: ["Whether a newer color is available", "Whether repair or reuse can meet the need", "Whether it has more packaging", "Whether the old device can be left outdoors"], answer: 1, marks: 2 },
+      ],
+    },
+    {
+      title: "Proctored exam: Single-use plastics",
+      instructions: "Sample proctored exam for the local demo. It carries no course marks. Use the approved campus network, keep your camera and microphone on, and follow the exam instructions.",
+      opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
+      questions: [
+        { prompt: "Which change can reduce single-use bottle waste at a campus event?", options: ["Offer only small disposable bottles", "Give everyone two bottles", "Provide safe refill stations and reusable bottles", "Place more empty bottles on tables"], answer: 2, marks: 2 },
+        { prompt: "A reusable container is available for your takeaway meal. What is the most useful question to ask?", options: ["Does it have the brightest label?", "Can it be cleaned and reused safely?", "Will it be discarded after one use?", "Is it wrapped in extra plastic?"], answer: 1, marks: 2 },
+        { prompt: "Why should a student check local collection rules before placing plastic packaging in recycling?", options: ["Every plastic is accepted everywhere", "The packaging color gives a complete answer", "Plastic items never need sorting", "Accepted materials differ by collection system"], answer: 3, marks: 2 },
+        { prompt: "Which purchase usually avoids unnecessary disposable cutlery?", options: ["Declining cutlery when you already have reusable utensils", "Taking extra cutlery for later disposal", "Choosing individually wrapped utensils", "Requesting a second set automatically"], answer: 0, marks: 2 },
+        { prompt: "What is a reasonable first step for reducing plastic film waste in a campus shop?", options: ["Ban every product without consulting anyone", "Move the film to paper recycling", "Identify common uses and test suitable reusable alternatives", "Assume all film is accepted by local bins"], answer: 2, marks: 2 },
+      ],
+    },
+    {
+      title: "Proctored exam: Campus resource choices",
+      instructions: "Sample proctored exam for the local demo. It carries no course marks. Use the approved campus network, keep your camera and microphone on, and follow the exam instructions.",
+      opensAt: new Date(now - day), closesAt: new Date(now + 30 * day),
+      questions: [
+        { prompt: "A classroom is empty but the lights and projector are still on. What should an authorized person do?", options: ["Leave them on until tomorrow", "Switch off equipment that is no longer needed", "Open the door to cool the lights", "Turn on additional fans"], answer: 1, marks: 2 },
+        { prompt: "Which observation is most useful when reporting a persistent tap leak?", options: ["The exact location and when it was noticed", "The nearest poster color", "The number of recycling bins nearby", "The brand of a nearby chair"], answer: 0, marks: 2 },
+        { prompt: "How can a campus reduce paper use for routine notices?", options: ["Print multiple copies for every student", "Replace all notices with disposable signs", "Use accessible digital notices when appropriate", "Discard unused paper before sharing it"], answer: 2, marks: 2 },
+        { prompt: "What should you do with a still-usable campus item that your group no longer needs?", options: ["Put it in landfill immediately", "Leave it outside in the rain", "Break it so it fits a bin", "Offer it for approved reuse or sharing"], answer: 3, marks: 2 },
+        { prompt: "When comparing two ways to reduce resource use, what evidence helps most?", options: ["A guess based on packaging color", "Measured use before and after the change", "The number of posters advertising it", "Whether the change sounds fashionable"], answer: 1, marks: 2 },
+      ],
+    },
   ];
   for (const sample of samples) {
     const exists = await GradedExam.exists({ ownerId: teacher.userId, title: sample.title });
