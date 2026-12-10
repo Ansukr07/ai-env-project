@@ -5,6 +5,7 @@ from app.prompts import blind_solve_messages, grounding_messages, level_judge_me
 from app.schemas import BloomLevel, GeneratedQuestion
 from app.validators import (
     BlindSolveJudgement,
+    QuestionDraft,
     deterministic_grounding,
     normalize_question_payload,
     run_validators,
@@ -166,6 +167,57 @@ def test_fast_mode_does_not_call_the_model(sample_chunk) -> None:
     )
     assert report.passed is True
     assert report.blind_solve.skipped is True
+    assert report.grounding.passed is True
+
+
+def test_question_draft_accepts_option_index_and_clears_the_correct_tag() -> None:
+    draft = QuestionDraft.model_validate({
+        "question": "Which bin should clean cardboard go into?",
+        "options": ["Paper recycling", "General waste", "Compost", "E-waste"],
+        "option_index": "A",
+        "explanation": "The source says clean cardboard belongs in the paper recycling bin.",
+        "chunk_ids": "teacher-notes-1",
+        "quote": "Clean cardboard belongs in the paper recycling bin.",
+        "distractor_misconceptions": [
+            "wrong-bin",
+            "nearest-bin-is-correct",
+            "residue-does-not-affect-recycling",
+            "small-electronics-belong-in-mixed-recycling",
+        ],
+    })
+    question = normalize_question_payload(draft.model_dump(), topic="waste", level=1)
+    assert question.correct == 0
+    assert question.distractor_misconceptions[0] is None
+    assert question.chunk_ids == ["teacher-notes-1"]
+    assert question.supporting_quote.startswith("Clean cardboard")
+
+
+def test_fast_mode_rejects_a_stem_from_another_level(sample_chunk) -> None:
+    question = make_question().model_copy(update={"stem": "Why does food residue change how cardboard is sorted?"})
+    report = run_validators(
+        question,
+        chunks=[sample_chunk],
+        target_level=1,
+        recent_stems=[],
+        llm=NoLLM(),
+        fast_mode=True,
+    )
+    assert report.passed is False
+    assert report.errors[0].startswith("level:")
+
+
+def test_grounding_matches_a_notes_id_without_its_suffix(sample_chunk) -> None:
+    chunk = sample_chunk.model_copy(update={"chunk_id": "teacher-notes-1"})
+    question = make_question().model_copy(update={"chunk_ids": ["teacher-notes"]})
+    report = run_validators(
+        question,
+        chunks=[chunk],
+        target_level=1,
+        recent_stems=[],
+        llm=NoLLM(),
+        fast_mode=True,
+    )
+    assert report.passed is True
     assert report.grounding.passed is True
 
 
