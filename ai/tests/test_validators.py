@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from app.curriculum import Topic
+from app.prompts import blind_solve_messages, grounding_messages, level_judge_messages
 from app.schemas import BloomLevel, GeneratedQuestion
 from app.validators import (
+    BlindSolveJudgement,
     deterministic_grounding,
     normalize_question_payload,
     run_validators,
@@ -120,6 +122,51 @@ def test_blind_solve_requires_llm(sample_chunk) -> None:
     result = validate_blind_solve(make_question(), NoLLM())
     assert result.passed is False
     assert result.skipped is True
+
+
+def test_blind_solve_accepts_option_index_alias() -> None:
+    judgement = BlindSolveJudgement.model_validate(
+        {"option_index": 2, "explanation": "The third option follows the source."}
+    )
+    assert judgement.answer_index == 2
+    assert "source" in judgement.reason
+
+
+def test_blind_solve_accepts_letter_answer() -> None:
+    judgement = BlindSolveJudgement.model_validate({"answer_index": "C", "reason": "letter"})
+    assert judgement.answer_index == 2
+
+
+def test_validator_prompts_name_response_fields() -> None:
+    question = make_question()
+    blind = "\n".join(message["content"] for message in blind_solve_messages(question))
+    grounding = "\n".join(message["content"] for message in grounding_messages(question, []))
+    level = "\n".join(message["content"] for message in level_judge_messages(question))
+    assert '"answer_index"' in blind
+    assert "option_index" in blind
+    assert '"entailed"' in grounding
+    assert '"quote_present"' in grounding
+    assert '"level"' in level
+
+
+def test_run_validators_uses_one_model_check(sample_chunk, fake_llm) -> None:
+    calls = []
+    original = fake_llm.invoke_json
+
+    def wrapped(messages, schema, temperature=None, max_tokens=None):
+        calls.append((schema.__name__, max_tokens))
+        return original(messages, schema, temperature=temperature, max_tokens=max_tokens)
+
+    fake_llm.invoke_json = wrapped
+    report = run_validators(
+        make_question(),
+        chunks=[sample_chunk],
+        target_level=1,
+        recent_stems=[],
+        llm=fake_llm,
+    )
+    assert report.passed is True
+    assert calls == [("BlindSolveJudgement", 160)]
 
 
 def test_level_heuristic_without_llm() -> None:

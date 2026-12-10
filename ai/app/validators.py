@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .llm import LLMClient, LLMUnavailable
 from .prompts import blind_solve_messages, grounding_messages, level_judge_messages
@@ -20,20 +20,100 @@ LEVEL_KEYWORDS = {
 
 
 class GroundingJudgement(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     entailed: bool
     quote_present: bool
     score: float = Field(ge=0, le=1)
     reason: str = ""
 
+    @model_validator(mode="before")
+    @classmethod
+    def accept_field_aliases(cls, data):
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if "entailed" not in data:
+            for key in ("is_entailed", "supported"):
+                if key in data:
+                    data["entailed"] = data[key]
+                    break
+        if "quote_present" not in data:
+            for key in ("quote_in_source", "quote_found"):
+                if key in data:
+                    data["quote_present"] = data[key]
+                    break
+        if "reason" not in data and "explanation" in data:
+            data["reason"] = data["explanation"]
+        return data
+
 
 class BlindSolveJudgement(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     answer_index: int = Field(ge=0, le=3)
     reason: str = ""
 
+    @model_validator(mode="before")
+    @classmethod
+    def accept_index_aliases(cls, data):
+        """Models often name the chosen option option_index. The checker requires answer_index."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if "answer_index" not in data:
+            for key in ("option_index", "selected_index", "choice_index", "index"):
+                if data.get(key) is not None:
+                    data["answer_index"] = data[key]
+                    break
+        if "reason" not in data and "explanation" in data:
+            data["reason"] = data["explanation"]
+        value = data.get("answer_index")
+        if isinstance(value, str):
+            raw = value.strip()
+            if raw.isdigit():
+                data["answer_index"] = int(raw)
+            elif len(raw) == 1 and raw.upper() in "ABCD":
+                data["answer_index"] = "ABCD".index(raw.upper())
+        return data
+
 
 class LevelJudgement(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     level: int = Field(ge=1, le=3)
     reason: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_level_aliases(cls, data):
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if "level" not in data:
+            for key in ("bloom_level", "bloom"):
+                if key in data:
+                    data["level"] = data[key]
+                    break
+        if "reason" not in data and "explanation" in data:
+            data["reason"] = data["explanation"]
+        value = data.get("level")
+        if isinstance(value, str):
+            mapped = {
+                "1": 1, "2": 2, "3": 3,
+                "remember": 1, "understand": 2, "apply": 3,
+            }.get(value.strip().lower())
+            if mapped is not None:
+                data["level"] = mapped
+        return data
+
+
+def judge_max_tokens(llm: LLMClient) -> int:
+    settings = getattr(llm, "settings", None)
+    configured = getattr(settings, "llm_validation_max_tokens", None)
+    if isinstance(configured, int):
+        return configured
+    return 160
 
 
 class QuestionDraft(BaseModel):
@@ -151,7 +231,11 @@ def validate_grounding(
     if not llm.available:
         return deterministic
     try:
-        judgement = llm.invoke_json(grounding_messages(question, cited), GroundingJudgement)
+        judgement = llm.invoke_json(
+            grounding_messages(question, cited),
+            GroundingJudgement,
+            max_tokens=judge_max_tokens(llm),
+        )
     except LLMUnavailable:
         return deterministic
     passed = deterministic.passed and judgement.entailed and judgement.quote_present
@@ -164,7 +248,11 @@ def validate_blind_solve(question: GeneratedQuestion, llm: LLMClient) -> Validat
     if not llm.available:
         return _skipped("Blind-solve validation requires a configured LLM.")
     try:
-        judgement = llm.invoke_json(blind_solve_messages(question), BlindSolveJudgement)
+        judgement = llm.invoke_json(
+            blind_solve_messages(question),
+            BlindSolveJudgement,
+            max_tokens=judge_max_tokens(llm),
+        )
     except LLMUnavailable as exc:
         return _skipped(f"Blind-solve validator unavailable: {exc}")
     passed = judgement.answer_index == question.correct
@@ -186,7 +274,11 @@ def _deterministic_level(question: GeneratedQuestion) -> int:
 def validate_level(question: GeneratedQuestion, target_level: int, llm: LLMClient) -> ValidationResult:
     if llm.available:
         try:
-            judgement = llm.invoke_json(level_judge_messages(question), LevelJudgement)
+            judgement = llm.invoke_json(
+                level_judge_messages(question),
+                LevelJudgement,
+                max_tokens=judge_max_tokens(llm),
+            )
             passed = judgement.level == target_level
             return ValidationResult(
                 passed=passed,
@@ -248,7 +340,11 @@ def run_validators(
             errors=[f"schema: {schema_check.reason}"],
         )
 
-    grounding = validate_grounding(question, chunks, llm)
+    # Citations are checked in-process. The only model call here is the blind
+    # answer check, so a three-level quiz stays inside a small provider budget.
+    cited_ids = set(question.chunk_ids)
+    cited = [chunk for chunk in chunks if chunk.chunk_id in cited_ids]
+    grounding = deterministic_grounding(question, cited)
     if not grounding.passed:
         reason = "Skipped because grounding validation failed."
         return ValidationReport(
@@ -274,7 +370,12 @@ def run_validators(
             errors=[f"blind_solve: {blind_solve.reason}"],
         )
 
-    level = validate_level(question, target_level, llm)
+    judged = _deterministic_level(question)
+    level = ValidationResult(
+        passed=judged == target_level,
+        score=1.0 if judged == target_level else 0.0,
+        reason=f"heuristic_level={judged} target={target_level}",
+    )
     if not level.passed:
         reason = "Skipped because level validation failed."
         return ValidationReport(
