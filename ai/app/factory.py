@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -12,6 +11,7 @@ from .config import Settings, get_settings
 from .graphs import (
     build_advisory_graph,
     build_generation_graph,
+    generate_quiz_batch,
     initial_advisory_state,
     initial_generation_state,
 )
@@ -54,7 +54,6 @@ from .teacher_pipeline.extraction import (
     scan_bytes,
     validate_upload,
 )
-from .validators import validate_dedupe
 from .weakness_analyzer import analyze_weaknesses
 
 logger = logging.getLogger("ecogyaan.ai.api")
@@ -214,47 +213,35 @@ def create_app(
         Retrieval uses the approved Chroma corpus. Teacher notes stay on this
         request and are not stored in the vector collection.
         """
-        recent = [item.prompt.strip() for item in request.seed_questions if item.prompt.strip()]
-        questions: list[QuizLevelResult] = []
         seeds = [item.model_dump() for item in request.seed_questions]
-        def generate_level(level: int) -> dict:
-            state = initial_generation_state(
+        try:
+            results = generate_quiz_batch(
+                retriever,
+                llm,
                 topic=request.topic.value,
-                level=level,
                 scope=request.scope,
                 owner_id=request.owner_id,
-                query=request.notes[:500] or None,
-                k=request.k,
-                recent_stems=list(recent),
                 notes=request.notes,
                 seed_questions=seeds,
-                fast_validation=True,
+                k=request.k,
+                query=request.notes[:500] or None,
             )
-            return generation_graph.invoke(state)
-
-        # The levels have independent retrieval and model calls. Keep the
-        # response ordered while overlapping the slow provider requests.
-        with ThreadPoolExecutor(max_workers=3) as executor:
-            futures = {level: executor.submit(generate_level, level) for level in (1, 2, 3)}
-            for level, future in futures.items():
-                try:
-                    result = future.result()
-                except Exception as exc:
-                    logger.exception("generation_quiz_level_failed level=%s", level)
-                    questions.append(QuizLevelResult(level=level, status="rejected", error=type(exc).__name__))
-                    continue
-                question = result.get("question") if result.get("status") == "validated" else None
-                if question is not None and not validate_dedupe(question.stem, recent).passed:
-                    questions.append(QuizLevelResult(level=level, status="rejected", error="Question is too similar to another question in this quiz."))
-                elif question is not None:
-                    recent.append(question.stem)
-                    questions.append(QuizLevelResult(level=level, status="validated", question=question))
-                else:
-                    questions.append(QuizLevelResult(
-                        level=level,
-                        status="rejected",
-                        error=result.get("error") or "Question generation failed validation.",
-                    ))
+        except Exception as exc:
+            logger.exception("generation_quiz_failed")
+            results = [
+                {"level": level, "question": None, "error": type(exc).__name__}
+                for level in (1, 2, 3)
+            ]
+        questions = [
+            QuizLevelResult(level=item["level"], status="validated", question=item["question"])
+            if item.get("question") is not None
+            else QuizLevelResult(
+                level=item["level"],
+                status="rejected",
+                error=item.get("error") or "Question generation failed validation.",
+            )
+            for item in results
+        ]
         return GenerateQuizResponse(topic=request.topic.value, questions=questions)
 
     @app.post("/advise", response_model=AdviseResponse)

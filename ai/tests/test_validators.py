@@ -149,6 +149,26 @@ def test_validator_prompts_name_response_fields() -> None:
     assert '"level"' in level
 
 
+def test_fast_mode_does_not_call_the_model(sample_chunk) -> None:
+    class Boom:
+        available = True
+
+        def invoke_json(self, *args, **kwargs):
+            raise AssertionError("fast mode must not call the model")
+
+    report = run_validators(
+        make_question(),
+        chunks=[sample_chunk],
+        target_level=1,
+        recent_stems=[],
+        llm=Boom(),
+        fast_mode=True,
+    )
+    assert report.passed is True
+    assert report.blind_solve.skipped is True
+    assert report.grounding.passed is True
+
+
 def test_level_heuristic_without_llm() -> None:
     question = make_question()
     assert validate_level(question, 1, NoLLM()).passed is True
