@@ -29,7 +29,7 @@ import StudentQuestionAssignment from "./StudentQuestionAssignment.jsx";
 import StudentGradedExams from "./StudentGradedExams.jsx";
 import AuthScreen from "./AuthScreen.jsx";
 import { api, clearSessionShortcuts, forgetSavedSessionId, pruneSessionShortcuts, readActiveSessionId, saveActiveSessionId, setUnauthorizedHandler } from "./api.js";
-import { dismissCloseRequest, examSessionActive, subscribeSiteTabs } from "./examLock.js";
+import { examSessionActive, subscribeSiteTabs } from "./examLock.js";
 import { useFreshData } from "./useFreshData.js";
 const ResultsAnalysis = lazy(() => import("./StudentCharts.jsx").then((module) => ({ default: module.ResultsAnalysis })));
 const DashboardTopicChart = lazy(() => import("./StudentCharts.jsx").then((module) => ({ default: module.DashboardTopicChart })));
@@ -37,8 +37,9 @@ const DashboardTopicChart = lazy(() => import("./StudentCharts.jsx").then((modul
 function ExamTabNotice() {
   const [open, setOpen] = useState(false);
   useEffect(() => subscribeSiteTabs((state) => setOpen(Boolean(state.closeRequested) && !examSessionActive())), []);
+  useEffect(() => { if (open) window.close(); }, [open]);
   if (!open) return null;
-  return <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="close-tab-title"><section><h2 id="close-tab-title">Close this tab</h2><p>An exam is starting in another EcoGyaan tab. Close this tab so the exam can open. Tabs on other websites have to be closed by you; a website cannot close them.</p><button type="button" className="dashboard-new" onClick={() => window.close()}>Close this tab</button><button type="button" onClick={dismissCloseRequest}>Stay on this tab</button></section></div>;
+  return <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="close-tab-title"><section><h2 id="close-tab-title">Close this tab</h2><p>Close all other tabs. The test starts only after this tab is closed.</p><button type="button" className="dashboard-new" onClick={() => window.close()}>Close this tab</button></section></div>;
 }
 
 const categoryDetails = {

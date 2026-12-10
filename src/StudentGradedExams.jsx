@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, LockKeyhole } from "lucide-react";
 import { api } from "./api.js";
-import { ExamDesk } from "./StudentQuestionAssignment.jsx";
+import { CloseTabsNotice, ExamDesk } from "./StudentQuestionAssignment.jsx";
 import FacePresenceStatus from "./FacePresenceStatus.jsx";
 import { blockPageCapture, lockCaptureKeys, requestCloseOtherTabs, setExamSessionActive, subscribeSiteTabs } from "./examLock.js";
 
@@ -117,13 +117,14 @@ export default function StudentGradedExams({ onDashboard, studentEmail, embedded
   }, [attempt?.status, examId]);
   useEffect(() => subscribeSiteTabs((state) => {
     setPeerTabs(state.peerCount);
+    if (examId && state.peerCount > 0) requestCloseOtherTabs();
     if (attempt?.status === "active" && state.peerCount > 0) setOtherTab(true);
-  }), [attempt?.status]);
+  }), [attempt?.status, examId]);
   useEffect(() => {
-    const running = attempt?.status === "active";
-    setExamSessionActive(running);
+    const holding = Boolean(examId && attempt?.status !== "submitted" && attempt?.status !== "expired");
+    setExamSessionActive(holding);
     return () => setExamSessionActive(false);
-  }, [attempt?.status]);
+  }, [examId, attempt?.status]);
 
   async function openExam(id) {
     setError("");
@@ -160,7 +161,7 @@ export default function StudentGradedExams({ onDashboard, studentEmail, embedded
     try {
       if (peerTabs > 0) {
         requestCloseOtherTabs();
-        throw new Error("Close the other EcoGyaan tab before starting. This page cannot close tabs on other websites.");
+        throw new Error("Close all other tabs. The test starts only after they are closed.");
       }
       if (exam.campusNetworkRequired && (!mediaReady || mediaStream.current?.getTracks().some((track) => track.readyState !== "live"))) {
         throw new Error("Enable a working camera and microphone before starting the exam.");
@@ -207,7 +208,7 @@ export default function StudentGradedExams({ onDashboard, studentEmail, embedded
       await document.documentElement.requestFullscreen();
       setFullscreenOn(true);
       if (peerTabs > 0) {
-        setError("Close the other EcoGyaan tab first.");
+        setError("Close all other tabs. The test continues only after they are closed.");
         return;
       }
       setOtherTab(false);
@@ -231,7 +232,7 @@ export default function StudentGradedExams({ onDashboard, studentEmail, embedded
       {loading && <section className="assignment-session-card"><p>Loading exams…</p></section>}
       {error && <div className="teacher-message is-error" role="alert"><span>{error}</span><button type="button" onClick={refresh}>Retry status</button></div>}
       {!loading && !examId && <section className="assignment-session-card graded-exams-overview">{!embedded && <p className="assignment-session-by">Graded assessments</p>}<h2>Your exams</h2><p className="graded-exams-description">These exams are separate from practice assignments. Your teacher will confirm whether any exam carries course marks.</p>{exams.length === 0 && <p>No exams are assigned to your account.</p>}<div className="graded-exam-list">{exams.map((item) => <article key={item.examId}><div><strong>{item.title}</strong><span>{item.campusNetworkRequired ? "Proctored · " : ""}{item.questionCount} questions · {item.totalMarks} marks</span><small>Opens {new Date(item.opensAt).toLocaleString()}</small></div><button type="button" onClick={() => openExam(item.examId)} aria-label={`Start ${item.title}`}>Start a test <ArrowRight size={16} /></button></article>)}</div></section>}
-      {!loading && exam && !attempt && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{exam.campusNetworkRequired ? "Proctored exam" : "Graded exam"} · {exam.questionCount} questions · {exam.totalMarks} marks</p><h1>{exam.title}</h1><p>{exam.instructions}</p><div className="assignment-session-rule"><LockKeyhole size={20} /><span>{exam.campusNetworkRequired && "Connect through the approved network. "}Close every other browser tab before starting. Other EcoGyaan tabs must be closed; this page cannot close tabs on other websites. The exam stays fullscreen. Screenshot keys and screen sharing from this page are blocked. Covering the camera, leaving the window, or exiting fullscreen is recorded, and the exam submits automatically after three warnings.</span></div><p>Available {new Date(exam.opensAt).toLocaleString()} to {new Date(exam.closesAt).toLocaleString()}.</p>{peerTabs > 0 && <p className="teacher-message is-error" role="alert">Another EcoGyaan tab is open. Close it to start. <button type="button" onClick={requestCloseOtherTabs}>Ask that tab to close</button></p>}{exam.campusNetworkRequired && <div className="graded-exam-media"><strong>Camera and microphone</strong><p>Turn both devices on and keep your face in view. Covering the camera raises an alert and is recorded. The check stays on this device: it does not identify you, record media, or upload audio or video.</p><button type="button" onClick={enableMedia}>{mediaReady ? "Reconnect devices" : "Turn on camera and microphone"}</button>{mediaError && <p role="alert">{mediaError}</p>}<video ref={attachVideo} autoPlay muted playsInline aria-label="Your camera preview" />{mediaReady && <FacePresenceStatus videoRef={videoPreview} active onChange={onPresence} />}</div>}<label className="graded-exam-ack"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} /> I have read the exam rules and understand that the timer continues if I leave this page.</label><button className="dashboard-new" type="button" onClick={start} disabled={!acknowledged || busy || peerTabs > 0 || (exam.campusNetworkRequired && (!mediaReady || presence === "not-visible" || (detectorReady && presence !== "present"))) || Date.now() < new Date(exam.opensAt).getTime() || Date.now() >= new Date(exam.closesAt).getTime()}>{busy ? "Starting…" : Date.now() < new Date(exam.opensAt).getTime() ? "Opens later" : Date.now() >= new Date(exam.closesAt).getTime() ? "Exam closed" : "Start exam"}<ArrowRight size={17} /></button></section>}
+      {!loading && exam && !attempt && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{exam.campusNetworkRequired ? "Proctored exam" : "Graded exam"} · {exam.questionCount} questions · {exam.totalMarks} marks</p><h1>{exam.title}</h1><p>{exam.instructions}</p><div className="assignment-session-rule"><LockKeyhole size={20} /><span>{exam.campusNetworkRequired && "Connect through the approved network. "}The exam stays fullscreen. Screenshot keys and screen sharing from this page are blocked. Covering the camera, leaving the window, or exiting fullscreen is recorded, and the exam submits automatically after three warnings.</span></div><CloseTabsNotice openCount={peerTabs} /><p>Available {new Date(exam.opensAt).toLocaleString()} to {new Date(exam.closesAt).toLocaleString()}.</p>{exam.campusNetworkRequired && <div className="graded-exam-media"><strong>Camera and microphone</strong><p>Turn both devices on and keep your face in view. Covering the camera raises an alert and is recorded. The check stays on this device: it does not identify you, record media, or upload audio or video.</p><button type="button" onClick={enableMedia}>{mediaReady ? "Reconnect devices" : "Turn on camera and microphone"}</button>{mediaError && <p role="alert">{mediaError}</p>}<video ref={attachVideo} autoPlay muted playsInline aria-label="Your camera preview" />{mediaReady && <FacePresenceStatus videoRef={videoPreview} active onChange={onPresence} />}</div>}<label className="graded-exam-ack"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} /> I have read the exam rules and understand that the timer continues if I leave this page.</label><button className="dashboard-new" type="button" onClick={start} disabled={!acknowledged || busy || peerTabs > 0 || (exam.campusNetworkRequired && (!mediaReady || presence === "not-visible" || (detectorReady && presence !== "present"))) || Date.now() < new Date(exam.opensAt).getTime() || Date.now() >= new Date(exam.closesAt).getTime()}>{busy ? "Starting…" : Date.now() < new Date(exam.opensAt).getTime() ? "Opens later" : Date.now() >= new Date(exam.closesAt).getTime() ? "Exam closed" : peerTabs > 0 ? "Close other tabs to start" : "Start exam"}<ArrowRight size={17} /></button></section>}
       {!loading && exam && attempt?.status === "active" && <ExamDesk assignment={exam} attempt={attempt} studentEmail={studentEmail} remaining={remaining} busy={busy} blocked={otherTab || focusBlocked || captureBlocked || faceHold || !fullscreenOn || (exam.campusNetworkRequired && !mediaReady)} otherTab={otherTab} focusBlocked={focusBlocked} faceBlocked={faceHold} captureBlocked={captureBlocked} mediaNeeded={exam.campusNetworkRequired && !mediaReady} camera={exam.campusNetworkRequired ? <div className="graded-exam-media exam-camera-pip"><strong>{mediaReady ? "Camera on · Microphone on" : "Camera needs access"}</strong>{!mediaReady && <button type="button" onClick={enableMedia}>Turn on camera and microphone</button>}{mediaError && <p role="alert">{mediaError}</p>}<video ref={attachVideo} autoPlay muted playsInline aria-label="Your camera preview" />{mediaReady && <FacePresenceStatus videoRef={videoPreview} active onChange={onPresence} />}</div> : null} warningCount={attempt.warningCount ?? 0} warningMax={3} autoSubmit onSave={saveExam} onBlock={blockExamAction} onAcknowledge={refresh} onReturn={returnToExam} />}
       {!loading && exam && attempt && attempt.status !== "active" && <section className="assignment-session-card"><p className="assignment-session-by">Attempt {attempt.status}</p><h1>{exam.title}</h1><p>Your answers are saved. Marks and answer keys remain hidden until your institution reviews and releases them.</p><p>{attempt.answeredCount} of {attempt.total} questions answered.</p><button className="dashboard-new" type="button" onClick={back}>Back to exams <ArrowRight size={17} /></button></section>}
     </div>

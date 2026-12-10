@@ -1118,6 +1118,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .assignment-session-question.is-secure { position: relative; overflow: hidden; }
 .assignment-session-question.is-secure h1, .assignment-session-question.is-secure .assignment-session-options { user-select: none; -webkit-user-select: none; }
 .assignment-session-watermark { position: absolute; inset: 18% 6%; display: flex; align-items: center; justify-content: center; color: rgba(49, 72, 32, .14); font-size: clamp(18px, 3vw, 28px); font-weight: 800; letter-spacing: .04em; transform: rotate(-18deg); pointer-events: none; user-select: none; z-index: 1; }
+.exam-close-tabs { margin: 18px 0; padding: 16px 18px; border-radius: 6px; background: #1c2b17; color: #f6f8f2; }
+.exam-close-tabs h2 { margin: 0 0 8px; font-size: 22px; }
+.exam-close-tabs p { margin: 0 0 6px; }
+.exam-close-tabs p:last-child { margin: 0; font-weight: 700; }
+.exam-close-tabs.is-waiting p:last-child { color: #ffd0c2; }
+.exam-close-tabs.is-clear p:last-child { color: #d6f5a8; }
 .proctor-gate { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: rgba(16, 24, 20, 0.94); color: #f7f4ee; }
 .proctor-gate section { width: min(440px, 100%); display: grid; gap: 12px; }
 .proctor-gate h2 { margin: 0; font-size: 28px; line-height: 1.15; }
