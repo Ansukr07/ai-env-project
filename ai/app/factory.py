@@ -22,6 +22,9 @@ from .schemas import (
     AdviseResponse,
     GenerateQuestionRequest,
     GenerateQuestionResponse,
+    GenerateQuizRequest,
+    GenerateQuizResponse,
+    QuizLevelResult,
     HealthResponse,
     IngestRequest,
     IngestResponse,
@@ -192,6 +195,46 @@ def create_app(
             attempts=int(result.get("attempts", 0)),
             error=result.get("error"),
         )
+
+    @app.post("/generate-quiz", response_model=GenerateQuizResponse)
+    def generate_quiz(request: GenerateQuizRequest) -> GenerateQuizResponse:
+        """Write one validated item at each Bloom level.
+
+        Retrieval uses the approved Chroma corpus. Teacher notes stay on this
+        request and are not stored in the vector collection.
+        """
+        recent = [item.prompt.strip() for item in request.seed_questions if item.prompt.strip()]
+        questions: list[QuizLevelResult] = []
+        seeds = [item.model_dump() for item in request.seed_questions]
+        for level in (1, 2, 3):
+            state = initial_generation_state(
+                topic=request.topic.value,
+                level=level,
+                scope=request.scope,
+                owner_id=request.owner_id,
+                query=request.notes[:500] or None,
+                k=request.k,
+                recent_stems=list(recent),
+                notes=request.notes,
+                seed_questions=seeds,
+            )
+            try:
+                result = generation_graph.invoke(state)
+            except Exception as exc:
+                logger.exception("generation_quiz_level_failed level=%s", level)
+                questions.append(QuizLevelResult(level=level, status="rejected", error=type(exc).__name__))
+                continue
+            question = result.get("question") if result.get("status") == "validated" else None
+            if question is not None:
+                recent.append(question.stem)
+                questions.append(QuizLevelResult(level=level, status="validated", question=question))
+            else:
+                questions.append(QuizLevelResult(
+                    level=level,
+                    status="rejected",
+                    error=result.get("error") or "Question generation failed validation.",
+                ))
+        return GenerateQuizResponse(topic=request.topic.value, questions=questions)
 
     @app.post("/advise", response_model=AdviseResponse)
     def advise(request: AdviseRequest) -> AdviseResponse:

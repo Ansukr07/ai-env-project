@@ -21,7 +21,7 @@ See [Technical architecture](ARCHITECTURE.md) for component boundaries, data flo
 
 ## Vercel deployment
 
-The root [Vercel configuration](vercel.json) builds the Vite client and routes `/api/*` to the Node.js Express app as a Vercel Function. Set `MONGODB_URI` and `CRON_SECRET` in Vercel project environment variables before deploying. The daily retention endpoint requires the cron bearer secret and deletes expired legacy sessions and reports; MongoDB TTL indexes remove newly expiring records. Browser requests to the same deployment are same-origin. If the frontend is hosted on a different origin, set `CLIENT_ORIGIN` to the exact allowed origin (or a comma-separated list); cross-origin requests are otherwise denied. Provision staff accounts in MongoDB before using the staff workspace. MongoDB is required there because serverless function memory is not durable. The optional Python question generator is not hosted by this deployment; configure `GENERATOR_URL` to a separately hosted service if staff need generated candidates. Teacher-authored questions, posts, accounts, and sessions use the Node API and MongoDB directly.
+The root [Vercel configuration](vercel.json) builds the Vite client and routes `/api/*` to the Node.js Express app as a Vercel Function. Set `MONGODB_URI` and `CRON_SECRET` in Vercel project environment variables before deploying. The daily retention endpoint requires the cron bearer secret and deletes expired legacy sessions and reports; MongoDB TTL indexes remove newly expiring records. Browser requests to the same deployment are same-origin. If the frontend is hosted on a different origin, set `CLIENT_ORIGIN` to the exact allowed origin (or a comma-separated list); cross-origin requests are otherwise denied. Provision staff accounts in MongoDB before using the staff workspace. MongoDB is required there because serverless function memory is not durable. Question generation uses the Bloom service. Configure `AI_SERVICE_URL` to that separately hosted service when teachers need generated quizzes or study advice. The older candidate generator is not called. Teacher-authored questions, posts, accounts, and sessions use the Node API and MongoDB directly.
 
 ## Run locally
 
@@ -127,7 +127,9 @@ Staff endpoints require a signed-in staff account:
 - `POST /api/admin/sources`
 - `POST /api/admin/sources/:sourceId/approve`
 - `POST /api/admin/sources/:sourceId/revoke`
-- `POST /api/admin/candidates/generate`
+- `POST /api/admin/candidates/generate` (disconnected; returns 410)
+- `POST /api/teacher/quizzes/generate` (Bloom quiz from teacher notes and the approved textbook corpus)
+- `POST /api/teacher/quizzes/advise` (study advice after a checked Bloom quiz)
 - `GET /api/admin/candidates?status=pending_review`
 - `POST /api/admin/candidates/:candidateId/approve`
 - `POST /api/admin/candidates/:candidateId/reject`
@@ -136,7 +138,7 @@ Staff endpoints require a signed-in staff account:
 - `POST /api/admin/reports/:questionId/quarantine`
 - `POST /api/admin/reports/:questionId/restore`
 
-Open **Staff review** from the student landing page to manage source drafts and review candidates. Sign in with a provisioned staff account; the browser receives an HTTP-only session cookie. The generation endpoint also requires an LLM provider key and a current approved source for the selected topic.
+Open **Staff review** from the student landing page to manage source drafts and review candidates. Sign in with a provisioned staff account; the browser receives an HTTP-only session cookie. Teachers generate Bloom quizzes from **Bloom quiz** in the teacher dashboard. That call needs the Bloom service and a configured model provider.
 
 The staff workspace also publishes assignments and announcements for students. Public `GET /api/classroom` returns published posts without exposing staff credentials. With MongoDB, posts persist across API restarts; memory-only local posts reset when the API restarts. Student assignment completion uses `GET /api/student/completions` and `PUT /api/student/completions/:postId` and persists in MongoDB when configured.
 
@@ -217,4 +219,4 @@ The final presentation files in `output/` are kept as project deliverables. `.ch
 
 ## Deployment smoke check
 
-Set `SMOKE_BASE_URL`, `DEMO_STUDENT_EMAIL`, `DEMO_STUDENT_PASSWORD`, `DEMO_TEACHER_EMAIL`, `DEMO_TEACHER_PASSWORD`, `SMOKE_STAFF_EMAIL`, `SMOKE_STAFF_PASSWORD`, and `MONGODB_URI` for the target environment, then run `node server/scripts/smoke-live.js`. The script verifies readiness, persistent storage, account cookies and roles, staff access, teacher publishing, student enrollment, practice resume, and cleanup. It creates temporary records and deletes them through the API and MongoDB; use a staging database for this check. A 401 means the supplied account credentials or cookie are invalid, a 403 means the signed-in role is wrong, and a 503 from `/api/ready` means MongoDB is unavailable. If generation is disabled, inspect `/api/ready` for generator availability, `GENERATOR_URL`, and provider configuration.
+Set `SMOKE_BASE_URL`, `DEMO_STUDENT_EMAIL`, `DEMO_STUDENT_PASSWORD`, `DEMO_TEACHER_EMAIL`, `DEMO_TEACHER_PASSWORD`, `SMOKE_STAFF_EMAIL`, `SMOKE_STAFF_PASSWORD`, and `MONGODB_URI` for the target environment, then run `node server/scripts/smoke-live.js`. The script verifies readiness, persistent storage, account cookies and roles, staff access, teacher publishing, student enrollment, practice resume, and cleanup. It creates temporary records and deletes them through the API and MongoDB; use a staging database for this check. A 401 means the supplied account credentials or cookie are invalid, a 403 means the signed-in role is wrong, and a 503 from `/api/ready` means MongoDB is unavailable. If generation is disabled, inspect `/api/ready` for Bloom service availability, `AI_SERVICE_URL`, and provider configuration.

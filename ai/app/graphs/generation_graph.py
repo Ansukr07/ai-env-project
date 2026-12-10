@@ -16,6 +16,7 @@ from langgraph.graph import END, START, StateGraph
 from ..llm import LLMClient
 from ..prompts import generation_messages
 from ..retrieval import HybridRetriever
+from ..curriculum import Topic
 from ..schemas import (
     GeneratedQuestion,
     RetrieveResponse,
@@ -36,6 +37,9 @@ class GenerationState(TypedDict, total=False):
     query: str | None
     k: int
     recent_stems: list[str]
+    notes: str
+    seed_questions: list[dict]
+    skip_cache: bool
     max_attempts: int
     chunks: list[RetrievedChunk]
     retrieval: RetrieveResponse | None
@@ -58,6 +62,8 @@ def initial_generation_state(
     query: str | None = None,
     k: int = 4,
     recent_stems: list[str] | None = None,
+    notes: str | None = None,
+    seed_questions: list[dict] | None = None,
     max_attempts: int = 2,
 ) -> GenerationState:
     return {
@@ -68,12 +74,41 @@ def initial_generation_state(
         "query": query,
         "k": k,
         "recent_stems": list(recent_stems or []),
+        "notes": (notes or "").strip(),
+        "seed_questions": list(seed_questions or []),
+        "skip_cache": False,
         "max_attempts": max_attempts,
         "attempts": 0,
         "status": "pending",
         "error": None,
         "from_cache": False,
     }
+
+
+def _notes_text(state: GenerationState) -> str:
+    """Teacher notes for this request only. They are not written into Chroma."""
+    parts = [(state.get("notes") or "").strip()]
+    for item in state.get("seed_questions") or []:
+        note = str(item.get("notes") or "").strip()
+        if note:
+            parts.append(note)
+    return "\n\n".join(part for part in parts if part).strip()
+
+
+def _notes_chunk(topic: str, text: str) -> RetrievedChunk:
+    words = text.split()
+    return RetrievedChunk(
+        chunk_id="teacher-notes",
+        source_id="teacher-notes",
+        source_version=1,
+        topic=Topic(topic),
+        scope="teacher",
+        text=text[:20000],
+        token_count=min(4000, max(1, len(words))),
+        heading="Teacher notes",
+        status="pending_review",
+        metadata={"persisted": False},
+    )
 
 
 def build_generation_graph(
@@ -88,6 +123,13 @@ def build_generation_graph(
         owner_id = state.get("owner_id")
         source_version = retriever.source_version(topic=topic, scope=scope, owner_id=owner_id)
         cache_key = QuestionCacheStore.make_key(topic, level, source_version)
+        if _notes_text(state):
+            return {
+                "source_version": source_version,
+                "cache_key": "",
+                "from_cache": False,
+                "skip_cache": True,
+            }
         cached = cache.get(
             cache_key,
             exclude_stems=set(state.get("recent_stems", [])),
@@ -120,12 +162,15 @@ def build_generation_graph(
             query=state.get("query"),
             k=k,
         )
+        notes = _notes_text(state)
+        if len(notes) >= 20:
+            chunks = [*chunks, _notes_chunk(topic, notes)]
         retrieval = RetrieveResponse(
             topic=topic,
             level=level,
             scope=scope,
             k=k,
-            candidate_count=candidate_count,
+            candidate_count=candidate_count + (1 if len(notes) >= 20 else 0),
             chunks=chunks,
         )
         if not chunks:
@@ -133,7 +178,7 @@ def build_generation_graph(
                 "chunks": [],
                 "retrieval": retrieval,
                 "status": "rejected",
-                "error": "No approved, unexpired chunks were available for this topic and level.",
+                "error": "No approved textbook passages or teacher notes were available for this topic and level.",
             }
         return {"chunks": chunks, "retrieval": retrieval}
 
@@ -147,6 +192,7 @@ def build_generation_graph(
                     chunks=state.get("chunks", []),
                     recent_stems=state.get("recent_stems", []),
                     misconceptions=[],
+                    seed_questions=state.get("seed_questions") or [],
                 ),
                 QuestionDraft,
             )
@@ -189,13 +235,14 @@ def build_generation_graph(
             return {"status": "rejected", "error": "No question to cache."}
         updates: dict = {
             "model": llm.model_name,
-            "prompt_version": "bloom-question-v1",
+            "prompt_version": "bloom-question-v2",
             "source_version": state.get("source_version"),
         }
         if not question.question_id:
             updates["question_id"] = f"gen-{uuid4().hex[:12]}"
         question = question.model_copy(update=updates)
-        cache.put(state["cache_key"], question)
+        if not state.get("skip_cache") and state.get("cache_key"):
+            cache.put(state["cache_key"], question)
         return {"question": question, "status": "validated", "error": None}
 
     def fallback(state: GenerationState) -> dict:

@@ -140,6 +140,33 @@ def test_teacher_upload_and_approval_flow(client) -> None:
     assert retrieved.json()["chunks"]
 
 
+def test_generate_quiz_uses_notes_without_writing_them_to_chroma(client) -> None:
+    notes = (
+        "Clean cardboard belongs in the paper recycling bin. "
+        "Food residue contaminates paper recycling, so scrape food into the compost bin first."
+    )
+    response = client.post(
+        "/generate-quiz",
+        json={
+            "topic": "waste",
+            "notes": notes,
+            "seed_questions": [{"prompt": "How many bins are in the hallway?", "notes": "Count the labeled bins before you choose."}],
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert [item["level"] for item in data["questions"]] == [1, 2, 3]
+    assert all(item["status"] == "validated" for item in data["questions"])
+    assert all(item["question"]["chunk_ids"] == ["teacher-notes"] for item in data["questions"])
+    assert {item["question"]["bloom_level"] for item in data["questions"]} == {1, 2, 3}
+    assert client.app.state.chunk_store.count() == 0
+
+
+def test_generate_quiz_rejects_notes_that_are_too_short(client) -> None:
+    response = client.post("/generate-quiz", json={"topic": "waste", "notes": "Too short."})
+    assert response.status_code == 422
+
+
 def test_advise_uses_template_when_no_weak_areas(client) -> None:
     analysis = analyze_weaknesses([])
     response = client.post("/advise", json={"analysis": analysis.model_dump(mode="json")})

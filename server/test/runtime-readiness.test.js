@@ -4,7 +4,7 @@ import { runtimeReadiness } from "../src/services/runtimeReadiness.js";
 
 const generatorResponse = (body, ok = true) => ({ ok, json: async () => body });
 
-test("reports ready when configured MongoDB is connected and generator is available", async () => {
+test("reports ready when configured MongoDB is connected and the Bloom service is available", async () => {
   const result = await runtimeReadiness({
     mongoConfigured: true,
     mongoConnected: true,
@@ -26,7 +26,7 @@ test("marks configured but disconnected MongoDB as not ready", async () => {
   assert.equal(result.dependencies.mongodb.connected, false);
 });
 
-test("keeps the API ready with approved-bank fallback when generator is offline", async () => {
+test("keeps the API ready with approved-bank fallback when the Bloom service is offline", async () => {
   const result = await runtimeReadiness({
     mongoConfigured: true,
     mongoConnected: true,
@@ -34,7 +34,7 @@ test("keeps the API ready with approved-bank fallback when generator is offline"
   });
   assert.equal(result.ready, true);
   assert.equal(result.status, "degraded");
-  assert.ok(result.degradedFeatures.includes("question-generation-service"));
+  assert.ok(result.degradedFeatures.includes("bloom-rag-service"));
 });
 
 test("reports memory-demo mode and disabled generation as degraded but usable", async () => {
@@ -45,5 +45,5 @@ test("reports memory-demo mode and disabled generation as degraded but usable", 
   });
   assert.equal(result.ready, true);
   assert.equal(result.status, "degraded");
-  assert.deepEqual(result.degradedFeatures, ["persistent-storage", "ai-question-generation", "bloom-rag-generation"]);
+  assert.deepEqual(result.degradedFeatures, ["persistent-storage", "bloom-rag-generation"]);
 });

@@ -196,7 +196,6 @@ app.get("/api/ready", asyncHandler(async (_req, res) => {
   const result = await runtimeReadiness({
     mongoConfigured: Boolean(process.env.MONGODB_URI),
     mongoConnected: mongoose.connection.readyState === 1,
-    generatorUrl: process.env.GENERATOR_URL || "http://127.0.0.1:8001",
     aiServiceUrl: process.env.AI_SERVICE_URL || "http://127.0.0.1:8002",
   });
   res.status(result.ready ? 200 : 503).json(result);

@@ -4,6 +4,7 @@ import { requireAdmin } from "../middleware/requireAdmin.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { aiRequest } from "../services/aiClient.js";
 import { recordAdminAction } from "../services/adminAudit.js";
+import { publicInsight } from "../services/aiInsight.js";
 
 const topics = new Set(["waste", "water", "energy", "ewaste", "plastics"]);
 
@@ -78,6 +79,101 @@ teacherAiRouter.post("/materials/:uploadId/topic", asyncHandler(async (req, res)
       headers: { "X-Teacher-Id": req.user.userId },
     });
     res.json({ upload: record });
+  } catch (error) {
+    sendAiError(res, error);
+  }
+}));
+
+const bloomLabels = ["", "Remember", "Understand", "Apply"];
+
+function normalizeSeedQuestions(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > 2) return null;
+  const seeds = [];
+  for (const item of value) {
+    const prompt = typeof item?.prompt === "string" ? item.prompt.trim() : "";
+    const notes = typeof item?.notes === "string" ? item.notes.trim() : "";
+    if (!prompt && !notes) continue;
+    if (prompt.length < 8 || prompt.length > 600 || notes.length > 2000) return null;
+    seeds.push({ prompt, notes });
+  }
+  return seeds;
+}
+
+function publicBloomQuestion(item) {
+  const question = item?.question;
+  if (item?.status !== "validated" || !question) return null;
+  const prompt = typeof question.stem === "string" ? question.stem.trim() : "";
+  const options = Array.isArray(question.options) ? question.options.map((option) => (typeof option === "string" ? option.trim() : "")) : [];
+  const explanation = typeof question.rationale === "string" ? question.rationale.trim().slice(0, 1200) : "";
+  const bloomLevel = Number(question.bloom_level);
+  if (![1, 2, 3].includes(bloomLevel) || prompt.length < 12 || prompt.length > 600 || options.length !== 4
+    || options.some((option) => option.length < 1 || option.length > 240)
+    || new Set(options.map((option) => option.toLowerCase())).size !== 4
+    || !Number.isInteger(question.correct) || question.correct < 0 || question.correct > 3
+    || explanation.length < 12 || !topics.has(question.topic)) return null;
+  return {
+    bloomLevel,
+    bloomLabel: bloomLabels[bloomLevel],
+    category: question.topic,
+    difficulty: bloomLevel,
+    prompt,
+    options,
+    answer: question.correct,
+    explanation,
+    supportingQuote: typeof question.supporting_quote === "string" ? question.supporting_quote.slice(0, 400) : "",
+  };
+}
+
+teacherAiRouter.post("/quizzes/generate", asyncHandler(async (req, res) => {
+  const topic = req.body?.topic;
+  const notes = typeof req.body?.notes === "string" ? req.body.notes.trim() : "";
+  const seedQuestions = normalizeSeedQuestions(req.body?.seedQuestions);
+  const combined = [notes, ...(seedQuestions || []).flatMap((item) => [item.prompt, item.notes])].filter(Boolean).join("\n");
+  if (!topics.has(topic) || !seedQuestions || combined.length < 40 || combined.length > 20000) {
+    return res.status(400).json({ error: "Choose a topic and add notes, or up to two example questions with notes. Use at least 40 characters." });
+  }
+  try {
+    const generated = await aiRequest("/generate-quiz", {
+      method: "POST",
+      body: { topic, notes, seed_questions: seedQuestions, scope: "global", k: 4 },
+      timeoutMs: 180000,
+    });
+    const questions = [];
+    const rejected = [];
+    for (const item of Array.isArray(generated?.questions) ? generated.questions : []) {
+      const mapped = publicBloomQuestion(item);
+      if (mapped) questions.push(mapped);
+      else rejected.push({ level: item?.level ?? null, error: typeof item?.error === "string" ? item.error.slice(0, 240) : "This Bloom level was not validated." });
+    }
+    if (!questions.length) return res.status(502).json({ error: "The Bloom service could not validate a question from these notes and the approved textbook corpus." });
+    res.status(201).json({ topic, corpus: "approved-textbooks", questions, rejected });
+  } catch (error) {
+    sendAiError(res, error);
+  }
+}));
+
+teacherAiRouter.post("/quizzes/advise", asyncHandler(async (req, res) => {
+  const topic = req.body?.topic;
+  const items = req.body?.items;
+  if (!topics.has(topic) || !Array.isArray(items) || items.length < 1 || items.length > 3) {
+    return res.status(400).json({ error: "Provide the topic and one to three checked Bloom answers." });
+  }
+  const responses = items.map((item, index) => {
+    const level = Number(item?.bloomLevel);
+    if (![1, 2, 3].includes(level) || typeof item?.correct !== "boolean") return null;
+    return { question_id: `preview-${index + 1}`, topic, level, correct: item.correct, skipped: false, misconception: null, confidence: null };
+  });
+  if (responses.some((item) => !item)) return res.status(400).json({ error: "Each checked answer needs a Bloom level from 1 to 3 and a correct flag." });
+  try {
+    const analysis = await aiRequest("/weakness/analyze", { method: "POST", body: { responses }, timeoutMs: 8000 });
+    let advice = null;
+    try {
+      advice = await aiRequest("/advise", { method: "POST", body: { analysis, scope: "global", k: 3 }, timeoutMs: 20000 });
+    } catch {
+      advice = null;
+    }
+    res.json({ insight: publicInsight(analysis, advice) });
   } catch (error) {
     sendAiError(res, error);
   }

@@ -54,6 +54,19 @@ export function publicInsight(analysis, advice = null) {
   };
 }
 
+export function responsesForAssignment(post, record) {
+  return (post?.questions || []).map((question, index) => ({
+    questionId: question.questionId,
+    category: question.category,
+    correct: record?.answers?.[index] === question.answer,
+    skipped: record?.answers?.[index] == null,
+  })).filter((item) => typeof item.questionId === "string" && TOPICS.has(item.category));
+}
+
+export function snapshotsForAssignment(post) {
+  return Object.fromEntries((post?.questions || []).filter((question) => typeof question?.questionId === "string").map((question) => [question.questionId, { difficulty: question.difficulty }]));
+}
+
 export async function loadAiInsight(responses, snapshots = {}, request = aiRequest) {
   const mapped = responsesForWeakness(responses, snapshots);
   if (!mapped.length) return null;

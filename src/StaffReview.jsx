@@ -41,14 +41,10 @@ export default function StaffReview({ onExit, onSignOut }) {
   const [classroomPosts, setClassroomPosts] = useState([]);
   const [classroomDraft, setClassroomDraft] = useState({ kind: "assignment", title: "", body: "", teacher: "", topic: "all", dueAt: "" });
   const [curriculum, setCurriculum] = useState({});
-  const [generatorReadiness, setGeneratorReadiness] = useState(null);
   const [analyticsBusy, setAnalyticsBusy] = useState(false);
   const [analyticsError, setAnalyticsError] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
   const [exportNotice, setExportNotice] = useState("");
-  const [category, setCategory] = useState("waste");
-  const [concept, setConcept] = useState("");
-  const [difficulty, setDifficulty] = useState("1");
   const [source, setSource] = useState({ title: "", url: "", owner: "", category: "waste", excerpt: "", effectiveDate: localDate(), reviewDate: localDate(365) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -60,11 +56,9 @@ export default function StaffReview({ onExit, onSignOut }) {
   useEffect(() => { void refresh().catch((reason) => setError(reason.message)); }, []);
 
   const pendingCount = pendingTotal;
-  const generatorReady = generatorReadiness?.available === true && generatorReadiness?.providerConfigured === true;
-  const hasApprovedGenerationSource = sources.some((item) => item.status === "approved" && (item.category === category || item.category === "all"));
 
   async function refresh(activeKey = "", statusFilter = candidateStatus) {
-    const [sourceResponse, candidateResponse, pendingResponse, reportResponse, auditResponse, metaResponse, classroomResponse, readinessResponse] = await Promise.all([
+    const [sourceResponse, candidateResponse, pendingResponse, reportResponse, auditResponse, metaResponse, classroomResponse] = await Promise.all([
       request("/api/admin/sources", activeKey),
       request(`/api/admin/candidates?status=${statusFilter}`, activeKey),
       request("/api/admin/candidates?status=pending_review", activeKey),
@@ -72,7 +66,6 @@ export default function StaffReview({ onExit, onSignOut }) {
       request("/api/admin/audit", activeKey),
       request("/api/quiz/meta", activeKey),
       request("/api/admin/classroom", activeKey),
-      fetch("/api/ready").then((response) => response.ok ? response.json() : null).catch(() => null),
     ]);
     setSources(sourceResponse.sources ?? []);
     setCandidates(candidateResponse.candidates ?? []);
@@ -81,7 +74,6 @@ export default function StaffReview({ onExit, onSignOut }) {
     setAuditEvents(auditResponse.events ?? []);
     setCurriculum(metaResponse.curriculum ?? {});
     setClassroomPosts(classroomResponse.posts ?? []);
-    setGeneratorReadiness(readinessResponse?.dependencies?.generator ?? null);
     try { const materialResponse = await api("/api/admin/ai/uploads?status=pending_review"); setMaterials(materialResponse.uploads ?? []); setMaterialsNote(""); }
     catch (reason) { setMaterials([]); setMaterialsNote(reason.message); }
   }
@@ -118,14 +110,6 @@ export default function StaffReview({ onExit, onSignOut }) {
     await perform(() => request(`/api/admin/classroom/${encodeURIComponent(postId)}/archive`, "", { method: "POST" }), "Post archived from the student dashboard.");
   }
 
-  async function generateCandidate(event) {
-    event.preventDefault();
-    await perform(async () => {
-      await request("/api/admin/candidates/generate", "", { method: "POST", body: JSON.stringify({ category, concept, difficulty: Number(difficulty) }) });
-      setCandidateStatus("pending_review");
-    }, "Question candidate generated and added to the review queue.", "pending_review");
-  }
-
   async function updateSourceStatus(sourceId, nextStatus) {
     const action = nextStatus === "approved" ? "approve" : "revoke";
     await perform(() => request(`/api/admin/sources/${sourceId}/${action}`, "", { method: "POST" }), nextStatus === "approved" ? "Source approved for question generation." : "Source revoked. Questions using it are no longer served in new sessions.");
@@ -138,12 +122,6 @@ export default function StaffReview({ onExit, onSignOut }) {
 
   function toggleReviewCheck(candidateId, field, checked) {
     setReviewChecks((current) => ({ ...current, [candidateId]: { ...current[candidateId], [field]: checked } }));
-  }
-
-  function changeGenerationCategory(event) {
-    const nextCategory = event.target.value;
-    setCategory(nextCategory);
-    setConcept(curriculum[nextCategory]?.concepts?.[0]?.id ?? "");
   }
 
   async function changeCandidateStatus(event) {
@@ -311,18 +289,11 @@ export default function StaffReview({ onExit, onSignOut }) {
             </section>
 
             <section className="staff-section candidates-section">
-              <div className="staff-section-heading"><div><p className="eyebrow">02 · Generated with sources</p><h2>Question candidates</h2></div><Sparkles size={19} className="staff-spark" /></div>
-              <form className="generate-form" onSubmit={generateCandidate}>
-                <label>Topic<CategorySelect value={category} onChange={changeGenerationCategory} /></label>
-                <label>Concept<select value={concept} onChange={(event) => setConcept(event.target.value)} required>{(curriculum[category]?.concepts ?? []).map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
-                <label>Difficulty<select value={difficulty} onChange={(event) => setDifficulty(event.target.value)}><option value="1">1 · Starting out</option><option value="2">2 · Building</option><option value="3">3 · Going deeper</option></select></label>
-                <button className="button button-dark" type="submit" disabled={busy || !generatorReady || !hasApprovedGenerationSource}>Generate candidate <ArrowRight size={15} /></button>
-                {!generatorReady && <p className="form-hint" role="status">{generatorReadiness === null ? "Generator status is unavailable. Check API readiness and refresh the lists." : !generatorReadiness.available ? "Question generation service is offline. Configure GENERATOR_URL and start the generator." : "Generator is running without an AI provider. Configure its provider key before generating."}</p>}
-                {!hasApprovedGenerationSource && <p className="form-hint">Approve a current source for this topic to generate a question.</p>}
-              </form>
+              <div className="staff-section-heading"><div><p className="eyebrow">02 · Review queue</p><h2>Question candidates</h2></div><Sparkles size={19} className="staff-spark" /></div>
+              <p className="staff-section-intro">New quizzes are written by the Bloom service from a teacher’s notes and the approved textbook corpus. This queue is for items that still need a person to approve them before practice.</p>
               <div className="candidate-list-heading"><h3>Review queue</h3><select aria-label="Candidate status filter" value={candidateStatus} onChange={changeCandidateStatus}><option value="pending_review">Pending review</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="stale">Stale sources</option></select></div>
               <div className="candidate-list">
-                {!candidates.length && <div className="staff-empty"><Sparkles size={19} /><p>Nothing in this queue.</p><span>Generate a candidate after approving a source.</span></div>}
+                {!candidates.length && <div className="staff-empty"><Sparkles size={19} /><p>Nothing in this queue.</p><span>Approved practice items appear here after review.</span></div>}
                 {candidates.map((item) => <article className="candidate-card" key={item.candidateId}>
                   <div className="candidate-card-top"><span className={`status-pill status-${item.status}`}>{item.status.replace("_", " ")}</span><span>{categories.find(([id]) => id === item.category)?.[1]} · level {item.difficulty}</span></div>
                   <p className="candidate-concept">{item.concept}</p><h3>{item.prompt}</h3>
