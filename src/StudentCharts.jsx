@@ -23,9 +23,8 @@ export function DashboardTopicChart({ data, showComparison, isDemo }) {
   </>;
 }
 
-export function ResultsAnalysis({ sessions, loading, topics, demoSessions = [] }) {
-  const usingDemo = !loading && sessions.length === 0;
-  const chartSessions = usingDemo ? demoSessions : sessions;
+export function ResultsAnalysis({ sessions, loading, topics }) {
+  const chartSessions = sessions;
   const trend = [...chartSessions].reverse().map((session, index) => {
     const date = session.createdAt ? new Date(session.createdAt) : null;
     const point = { name: date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : `Assessment ${index + 1}`, before: session.results?.scoreBefore ?? null, after: session.results?.scoreAfter ?? null };
@@ -35,15 +34,14 @@ export function ResultsAnalysis({ sessions, loading, topics, demoSessions = [] }
   const latest = chartSessions[0]?.results;
   return <section className="analysis-page" aria-label="Personal results analysis">
     <div className="analysis-summary">
-      <article><span>{usingDemo ? "Example assessments" : "Assessments completed"}</span><strong>{loading ? "—" : usingDemo ? chartSessions.length : sessions.length}</strong><small>{usingDemo ? "Illustrative data only" : "Your saved practice history"}</small></article>
+      <article><span>Assessments completed</span><strong>{loading ? "—" : sessions.length}</strong><small>Your saved practice history</small></article>
       <article><span>Latest final score</span><strong>{latest?.scoreAfter == null ? "—" : `${latest.scoreAfter}%`}</strong><small>Sampled answers, not a grade</small></article>
       <article><span>Change in latest assessment</span><strong>{latest?.changePoints == null ? "—" : `${latest.changePoints > 0 ? "+" : ""}${latest.changePoints} pts`}</strong><small>{latest ? `From ${latest.scoreBefore}% before practice` : "Complete an assessment to see change"}</small></article>
     </div>
     {loading ? <div className="analysis-empty">Loading your saved results…</div> : chartSessions.length ? <>
-      {usingDemo && <p className="analysis-demo-note"><strong>Illustrative demo data</strong> · These sample scores show how the charts work. Your saved assessment scores will replace them when available.</p>}
       <section className="dashboard-chart-panel analysis-chart-panel" aria-labelledby="analysis-score-title"><div className="dashboard-section-heading"><div><h2 id="analysis-score-title">Overall score over time</h2><p>Baseline and final check for each completed assessment</p></div><TrendingUp size={21} /></div><div className="analysis-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={trend} margin={{ top: 12, right: 16, left: -14, bottom: 4 }}><CartesianGrid stroke="#ececea" vertical={false} /><XAxis dataKey="name" tick={{ fill: "#666", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tick={{ fill: "#777", fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={(value) => `${value}%`} /><Tooltip formatter={(value) => [`${value}%`]} contentStyle={{ border: "1px solid #e3e3e0", borderRadius: 5, fontSize: 12 }} /><Legend wrapperStyle={{ fontSize: 11, paddingTop: 12 }} /><Line name="Before practice" type="monotone" dataKey="before" stroke="#a9aaa4" strokeWidth={2} dot={{ r: 3 }} connectNulls /><Line name="After practice" type="monotone" dataKey="after" stroke="#648a2c" strokeWidth={2.5} dot={{ r: 4 }} connectNulls /></LineChart></ResponsiveContainer></div></section>
       <section className="dashboard-chart-panel analysis-chart-panel" aria-labelledby="analysis-topic-title"><div className="dashboard-section-heading"><div><h2 id="analysis-topic-title">Topic performance over time</h2><p>Final check scores across the five sustainability topics</p></div><BarChart3 size={21} /></div><div className="analysis-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={trend} margin={{ top: 12, right: 16, left: -14, bottom: 4 }}><CartesianGrid stroke="#ececea" vertical={false} /><XAxis dataKey="name" tick={{ fill: "#666", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tick={{ fill: "#777", fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={(value) => `${value}%`} /><Tooltip formatter={(value) => [`${value}%`]} contentStyle={{ border: "1px solid #e3e3e0", borderRadius: 5, fontSize: 12 }} /><Legend wrapperStyle={{ fontSize: 11, paddingTop: 12 }} />{topics.map((topic) => <Line key={topic.id} name={topic.label} type="monotone" dataKey={topic.id} stroke={analysisTopicColors[topic.id]} strokeWidth={2} dot={{ r: 3 }} connectNulls />)}</LineChart></ResponsiveContainer></div></section>
-      <p className="dashboard-chart-foot">{usingDemo ? "Example values only; this is not your personal assessment history." : "Each point uses a small set of sampled questions. These scores are exploratory signals, not validated measures of mastery or learning."}</p>
+      <p className="dashboard-chart-foot">Each point uses a small set of sampled questions. These scores are exploratory signals, not validated measures of mastery or learning.</p>
     </> : <div className="analysis-empty"><BarChart3 size={36} /><strong>Your progress graphs will appear here.</strong><p>Complete and save an assessment to start your personal score history.</p></div>}
   </section>;
 }

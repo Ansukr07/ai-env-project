@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import express from "express";
+import { randomUUID } from "node:crypto";
+import authRouter from "../src/routes/auth.js";
+import { createUser } from "../src/services/authRepository.js";
+import { optionalUser } from "../src/middleware/auth.js";
+import test from "node:test";
+import { requireTrustedOrigin } from "../src/middleware/requestOrigin.js";
+
+test("mutation origin guard accepts same-host and configured origins, rejects cross-site requests", async (t) => {
+  const app = express();
+  app.use(requireTrustedOrigin(["https://campus.example"]));
+  app.post("/action", (_req, res) => res.json({ ok: true }));
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await fetch(`${base}/action`, { method: "POST", headers: { Origin: base } })).status, 200);
+  assert.equal((await fetch(`${base}/action`, { method: "POST", headers: { Origin: "https://campus.example" } })).status, 200);
+  assert.equal((await fetch(`${base}/action`, { method: "POST", headers: { Origin: "https://attacker.example" } })).status, 403);
+  assert.equal((await fetch(`${base}/action`, { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+});
+
+test("sign-in and sign-out reject foreign origins and honor the session cookie", async (t) => {
+  const email = `origin-${randomUUID()}@example.invalid`;
+  const password = `Pass-${randomUUID()}`;
+  await createUser({ name: "Origin Test", email, password, role: "student" });
+  const app = express();
+  app.use(express.json());
+  app.use(requireTrustedOrigin());
+  app.use(optionalUser);
+  app.use("/api/auth", authRouter);
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const signInBody = JSON.stringify({ email, password });
+  const foreign = await fetch(`${base}/api/auth/signin`, { method: "POST", headers: { Origin: "https://foreign.example", "Content-Type": "application/json" }, body: signInBody });
+  assert.equal(foreign.status, 403);
+  assert.equal(foreign.headers.get("set-cookie"), null);
+  const signedIn = await fetch(`${base}/api/auth/signin`, { method: "POST", headers: { Origin: base, "Content-Type": "application/json" }, body: signInBody });
+  assert.equal(signedIn.status, 200);
+  const setCookie = signedIn.headers.get("set-cookie");
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /SameSite=Lax/i);
+  const cookie = setCookie.split(";")[0];
+  const me = await fetch(`${base}/api/auth/me`, { headers: { Cookie: cookie } });
+  assert.equal((await me.json()).user.email, email);
+  assert.equal((await fetch(`${base}/api/auth/signout`, { method: "POST", headers: { Origin: "https://foreign.example", Cookie: cookie } })).status, 403);
+  assert.equal((await fetch(`${base}/api/auth/me`, { headers: { Cookie: cookie } }).then((response) => response.json())).user.email, email);
+  assert.equal((await fetch(`${base}/api/auth/signout`, { method: "POST", headers: { Origin: base, Cookie: cookie } })).status, 204);
+  assert.equal((await fetch(`${base}/api/auth/me`, { headers: { Cookie: cookie } }).then((response) => response.json())).user, null);
+});

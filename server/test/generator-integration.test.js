@@ -43,7 +43,7 @@ test("Express forwards correlated generation requests and stores validated candi
   const app = express();
   app.use((req, res, next) => { req.requestId = randomUUID(); res.set("X-Request-ID", req.requestId); next(); });
   app.use(express.json());
-  app.use("/api/admin", adminContentRouter);
+  app.use("/api/admin", (req, _res, next) => { req.user = { userId: "test-staff", role: "staff" }; next(); }, adminContentRouter);
   const server = app.listen(0);
   t.after(() => {
     server.close(); globalThis.fetch = originalFetch;
@@ -80,7 +80,7 @@ test("Express reports a safe correlated service-unavailable result when generati
   const app = express();
   app.use((req, res, next) => { req.requestId = randomUUID(); res.set("X-Request-ID", req.requestId); next(); });
   app.use(express.json());
-  app.use("/api/admin", adminContentRouter);
+  app.use("/api/admin", (req, _res, next) => { req.user = { userId: "test-staff", role: "staff" }; next(); }, adminContentRouter);
   const server = app.listen(0);
   t.after(() => {
     server.close(); globalThis.fetch = originalFetch;

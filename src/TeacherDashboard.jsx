@@ -1,41 +1,89 @@
-import { useState } from "react";
-import { ArrowRight, BookOpen, CheckCircle2, ClipboardList, FileText, LayoutDashboard, LogOut, Megaphone, Plus, Trash2 } from "lucide-react";
-import AssignmentBuilder from "./AssignmentBuilder.jsx";
 import { api } from "./api.js";
-import { useFreshData } from "./useFreshData.js";
+import { useEffect, useState } from "react";
+import { ArrowRight, BookOpen, CheckCircle2, ClipboardList, FileText, LayoutDashboard, LockKeyhole, LogOut, Megaphone, Plus, Trash2 } from "lucide-react";
+import AssignmentBuilder from "./AssignmentBuilder.jsx";
+import TeacherGradedExams from "./TeacherGradedExams.jsx";
 
 const topics = [["waste", "Waste & recycling"], ["water", "Water care"], ["energy", "Energy use"], ["ewaste", "E-waste"], ["plastics", "Single-use plastics"]];
-const sections = [["overview", "Overview", LayoutDashboard], ["assignments", "Assignments", ClipboardList], ["announcements", "Announcements", Megaphone], ["resources", "Resources", BookOpen], ["materials", "Materials", FileText]];
+const sections = [["overview", "Overview", LayoutDashboard], ["assignments", "Assignments", ClipboardList], ["exams", "Graded exams", LockKeyhole], ["announcements", "Announcements", Megaphone], ["resources", "Resources", BookOpen], ["materials", "Class materials", FileText], ["archived", "Archived", Trash2]];
 const emptyPost = { topic: "all", title: "", body: "", dueAt: "", url: "" };
+
+const teacherRequest = api;
 
 export default function TeacherDashboard({ user, onStudent, onSignOut }) {
   const [page, setPage] = useState("overview");
   const [posts, setPosts] = useState([]);
   const [savedQuestions, setSavedQuestions] = useState([]);
+  const [classes, setClasses] = useState([]);
+  const [className, setClassName] = useState("");
+  const [selectedClassId, setSelectedClassId] = useState("");
+  const [rosterClassId, setRosterClassId] = useState("");
+  const [roster, setRoster] = useState([]);
+  const [rosterLoading, setRosterLoading] = useState(false);
   const [post, setPost] = useState(emptyPost);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [materials, setMaterials] = useState([]);
   const [materialsUnavailable, setMaterialsUnavailable] = useState(false);
   const [material, setMaterial] = useState({ kind: "text", topic: "waste", text: "", url: "" });
   const activePosts = posts.filter((item) => item.status === "published");
+  const archivedPosts = posts.filter((item) => item.status === "archived");
 
-  async function load({ signal } = {}) {
-    const [result, materialResult] = await Promise.all([
-      api("/api/teacher/workspace", { signal }),
-      api("/api/teacher/materials", { signal }).catch((reason) => {
-        if (reason?.name === "AbortError") throw reason;
-        return { uploads: [], unavailable: true };
-      }),
-    ]);
+  async function load() {
+    const [result, classResult, materialResult] = await Promise.all([teacherRequest("/api/teacher/workspace"), teacherRequest("/api/teacher/classes"), api("/api/teacher/materials").catch(() => ({ uploads: [], unavailable: true }))]);
     setPosts(result.posts ?? []);
-    setSavedQuestions((result.questions ?? []).filter((item) => item.status === "published"));
     setMaterials(materialResult.uploads ?? []);
     setMaterialsUnavailable(Boolean(materialResult.unavailable));
-    setError("");
+    setHasLoaded(true);
+    setSavedQuestions((result.questions ?? []).filter((item) => item.status === "published"));
+    setClasses(classResult.classes ?? []);
+    setSelectedClassId((current) => (classResult.classes ?? []).some((item) => item.classId === current) ? current : classResult.classes?.[0]?.classId ?? "");
   }
-  useFreshData(({ signal }) => load({ signal }).catch((reason) => { if (reason.name !== "AbortError") setError(reason.message); }), { enabled: true, busy });
+  async function createClass(event) {
+    event.preventDefault();
+    await run(async () => {
+      const { classroom } = await teacherRequest("/api/teacher/classes", { method: "POST", body: JSON.stringify({ name: className }) });
+      setClassName("");
+      setSelectedClassId(classroom.classId);
+    }, "Class created. Share its join code with students.");
+  }
+  function rotateCode(classId) {
+    void run(() => teacherRequest(`/api/teacher/classes/${encodeURIComponent(classId)}/rotate-code`, { method: "POST" }), "Join code rotated. Share the new code with students who still need to join.");
+  }
+  async function showRoster(classId) {
+    if (rosterClassId === classId) { setRosterClassId(""); return; }
+    setRosterLoading(true); setError("");
+    try {
+      const { members } = await teacherRequest(`/api/teacher/classes/${encodeURIComponent(classId)}/members`);
+      setRoster(members ?? []); setRosterClassId(classId);
+    } catch (reason) { setError(reason.message); }
+    finally { setRosterLoading(false); }
+  }
+  async function removeMember(classId, userId) {
+    setBusy(true); setError("");
+    try {
+      await teacherRequest(`/api/teacher/classes/${encodeURIComponent(classId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
+      const { members } = await teacherRequest(`/api/teacher/classes/${encodeURIComponent(classId)}/members`);
+      setRoster(members ?? []);
+      setNotice("Student removed from the class. Their saved work remains in their account but is hidden until they rejoin.");
+    } catch (reason) { setError(reason.message); }
+    finally { setBusy(false); }
+  }
+  async function refresh() {
+    setLoading(true);
+    try { await load(); setError(""); }
+    catch (reason) { setError(reason.message); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => {
+    void refresh();
+    const onFocus = () => { if (document.visibilityState === "visible") void refresh(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
   async function run(action, message) {
     setBusy(true); setError(""); setNotice("");
     try { await action(); await load(); setNotice(message); }
@@ -45,7 +93,7 @@ export default function TeacherDashboard({ user, onStudent, onSignOut }) {
   function publishPost(event, kind) {
     event.preventDefault();
     run(async () => {
-      await api("/api/teacher/posts", { method: "POST", body: { ...post, kind } });
+      await teacherRequest("/api/teacher/posts", { method: "POST", body: JSON.stringify({ ...post, kind, classId: selectedClassId }) });
       setPost(emptyPost);
     }, `${kind === "assignment" ? "Assignment" : kind === "resource" ? "Resource" : "Announcement"} published to students.`);
   }
@@ -63,14 +111,23 @@ export default function TeacherDashboard({ user, onStudent, onSignOut }) {
     run(() => api(`/api/teacher/materials/${encodeURIComponent(id)}/archive`, { method: "POST" }), "Material archived.");
   }
 
+  function restore(id) {
+    run(() => teacherRequest(`/api/teacher/posts/${encodeURIComponent(id)}/restore`, { method: "POST" }), "Post restored to students.");
+  }
+
   return <main id="main-content" className="dashboard-shell teacher-shell">
     <aside className="dashboard-sidebar teacher-sidebar" aria-label="Teacher navigation"><nav>{sections.map(([id, label, Icon]) => <button key={id} className={page === id ? "is-current" : ""} onClick={() => { setPage(id); setError(""); setNotice(""); }}><Icon size={18} />{label}</button>)}</nav><div className="dashboard-side-note"><img src="/icon-logo-hero.svg" alt="" /><p>What you publish appears in the student workspace.</p><button onClick={onSignOut}><LogOut size={15} /> Sign out</button></div></aside>
-    <div className="dashboard-main teacher-main"><div className="dashboard-heading"><div><p className="dashboard-context">EcoGyaan · Teachers</p><h1>{sections.find(([id]) => id === page)?.[1]}</h1><p>{page === "overview" ? "Keep learning moving, one clear post at a time." : page === "materials" ? "Submit class material for review before it can ground practice questions." : `Publish and manage ${page} for students.`}</p></div><button className="dashboard-about" onClick={onStudent}>Back to home <ArrowRight size={15} /></button></div>
-      {error && <p className="teacher-message is-error" role="alert">{error}</p>}{notice && <p className="teacher-message" role="status"><CheckCircle2 size={16} />{notice}</p>}
-      {page === "overview" && <><section className="teacher-stats"><article><span>Assignments</span><strong>{activePosts.filter((item) => item.kind === "assignment").length}</strong><small>Published to students</small></article><article><span>Announcements</span><strong>{activePosts.filter((item) => item.kind === "announcement").length}</strong><small>Visible in student space</small></article><article><span>Assigned questions</span><strong>{activePosts.filter((item) => item.kind === "assignment").reduce((total, item) => total + (item.questions?.length || 0), 0)}</strong><small>In published assignments</small></article></section><section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Quick actions</h2><p>Create something for your class</p></div></div><div className="teacher-quick-actions">{sections.slice(1).map(([id, label, Icon]) => <button key={id} onClick={() => setPage(id)}><Icon size={22} /><strong>{label}</strong><ArrowRight size={17} /></button>)}</div></section><section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Recent posts</h2><p>Latest work shared with students</p></div></div><PostList posts={activePosts.slice(0, 4)} onArchive={(id) => archive("posts", id)} busy={busy} /></section></>}
-      {page === "assignments" && <AssignmentBuilder posts={activePosts.filter((item) => item.kind === "assignment")} savedQuestions={savedQuestions} onPublish={async (data) => { await api("/api/teacher/posts", { method: "POST", body: data }); await load(); }} onArchive={(id) => archive("posts", id)} onLoadSubmissions={(postId) => api(`/api/teacher/posts/${encodeURIComponent(postId)}/submissions`)} onLoadIntegrity={(postId) => api(`/api/teacher/posts/${encodeURIComponent(postId)}/integrity`)} />}
+    <div className="dashboard-main teacher-main"><div className="dashboard-heading"><div><p className="dashboard-context">EcoGyaan · Teachers</p><h1>{sections.find(([id]) => id === page)?.[1]}</h1><p>{page === "overview" ? "Keep learning moving, one clear post at a time." : `Publish and manage ${page} for students.`}</p></div><div className="dashboard-heading-actions"><button className="dashboard-about" onClick={refresh} disabled={loading}>{loading ? "Refreshing…" : "Refresh"}</button><button className="dashboard-about" onClick={onStudent}>Back to home <ArrowRight size={15} /></button></div></div>
+      {error && <p className="teacher-message is-error" role="alert">{error} <button type="button" onClick={refresh}>Retry</button></p>}{loading && <p className="teacher-message" role="status">Loading teacher workspace…</p>}{notice && <p className="teacher-message" role="status"><CheckCircle2 size={16} />{notice}</p>}
+      {hasLoaded && <>
+      {page === "overview" && <section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Your classes</h2><p>Share a join code with students before publishing class content.</p></div></div><form className="teacher-form" onSubmit={createClass}><label>New class name<input value={className} onChange={(event) => setClassName(event.target.value)} maxLength={120} required /></label><button className="dashboard-new" disabled={busy}>Create class</button></form>{classes.length ? <div className="teacher-post-list">{classes.map((item) => <article key={item.classId}><div><h3>{item.name}</h3><p>Join code: <strong>{item.joinCode}</strong></p><small>Rotating a code keeps current members enrolled.</small>{rosterClassId === item.classId && <div><h4>Members</h4>{roster.length ? roster.map((member) => <p key={member.userId}>{member.name} <button type="button" onClick={() => removeMember(item.classId, member.userId)} disabled={busy}>Remove</button></p>) : <p>No students have joined yet.</p>}</div>}</div><button type="button" onClick={() => showRoster(item.classId)} disabled={rosterLoading}>{rosterClassId === item.classId ? "Hide members" : "View members"}</button><button type="button" onClick={() => rotateCode(item.classId)} disabled={busy}>Rotate code</button></article>)}</div> : <p>Create a class to publish assignments, announcements, and resources.</p>}</section>}
+      {page === "overview" && <><section className="teacher-stats"><article><span>Assignments</span><strong>{activePosts.filter((item) => item.kind === "assignment").length}</strong><small>Published to students</small></article><article><span>Announcements</span><strong>{activePosts.filter((item) => item.kind === "announcement").length}</strong><small>Visible in student space</small></article><article><span>Assigned questions</span><strong>{activePosts.filter((item) => item.kind === "assignment").reduce((total, item) => total + (item.questions?.length || 0), 0)}</strong><small>In published assignments</small></article></section><section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Quick actions</h2><p>Create something for your class</p></div></div><div className="teacher-quick-actions">{sections.slice(1, 4).map(([id, label, Icon]) => <button key={id} onClick={() => setPage(id)}><Icon size={22} /><strong>{label}</strong><ArrowRight size={17} /></button>)}</div></section><section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Recent posts</h2><p>Latest work shared with students</p></div></div><PostList posts={activePosts.slice(0, 4)} onArchive={(id) => archive("posts", id)} busy={busy} /></section></>}
+      {page === "archived" && <section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Archived posts</h2><p>These posts are hidden from students. Restore a post to publish it again.</p></div></div>{archivedPosts.length ? <div className="teacher-post-list">{archivedPosts.map((item) => <article key={item.postId}><div><span>{item.kind} · {item.teacher}</span><h3>{item.title}</h3><p>{item.body}</p></div><button type="button" onClick={() => restore(item.postId)} disabled={busy}>Restore</button></article>)}</div> : <div className="teacher-empty">No archived posts.</div>}</section>}
+      {page === "assignments" && <AssignmentBuilder posts={activePosts.filter((item) => item.kind === "assignment")} classes={classes} selectedClassId={selectedClassId} onSelectClass={setSelectedClassId} savedQuestions={savedQuestions} onPublish={async (data) => { await teacherRequest("/api/teacher/posts", { method: "POST", body: JSON.stringify(data) }); await load(); }} onArchive={(id) => archive("posts", id)} onLoadSubmissions={(id) => api(`/api/teacher/posts/${encodeURIComponent(id)}/submissions`)} onLoadIntegrity={(id) => api(`/api/teacher/posts/${encodeURIComponent(id)}/integrity`)} />}
+      {page === "exams" && <TeacherGradedExams />}
       {page === "materials" && <TeacherMaterials materials={materials} material={material} setMaterial={setMaterial} unavailable={materialsUnavailable} busy={busy} onUpload={uploadMaterial} onArchive={archiveMaterial} />}
-      {(page === "announcements" || page === "resources") && <><section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>New {page === "assignments" ? "assignment" : page === "resources" ? "resource" : "announcement"}</h2><p>Students will see this as soon as it is published.</p></div><Plus size={20} /></div><form className="teacher-form" onSubmit={(event) => publishPost(event, page === "assignments" ? "assignment" : page === "resources" ? "resource" : "announcement")}><label>Topic<select value={post.topic} onChange={(event) => setPost({ ...post, topic: event.target.value })}><option value="all">All topics</option>{topics.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>{page === "assignments" && <label>Due date (optional)<input type="date" value={post.dueAt} onChange={(event) => setPost({ ...post, dueAt: event.target.value })} /></label>}<label className="teacher-wide">Title<input value={post.title} onChange={(event) => setPost({ ...post, title: event.target.value })} maxLength={160} required /></label>{page === "resources" && <label className="teacher-wide">HTTPS link<input type="url" value={post.url} onChange={(event) => setPost({ ...post, url: event.target.value })} pattern="https://.*" placeholder="https://example.edu/resource" required /></label>}<label className="teacher-wide">Details<textarea value={post.body} onChange={(event) => setPost({ ...post, body: event.target.value })} maxLength={3000} rows={5} required /></label><button className="dashboard-new" disabled={busy}>{busy ? "Publishing…" : "Publish to students"}<ArrowRight size={16} /></button></form></section><section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Published {page}</h2><p>Archive posts that are no longer current.</p></div></div><PostList posts={activePosts.filter((item) => item.kind === (page === "assignments" ? "assignment" : page === "resources" ? "resource" : "announcement"))} onArchive={(id) => archive("posts", id)} busy={busy} /></section></>}
+      {(page === "announcements" || page === "resources") && <><section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>New {page === "resources" ? "resource" : "announcement"}</h2><p>Students will see this as soon as it is published.</p></div><Plus size={20} /></div><form className="teacher-form" onSubmit={(event) => publishPost(event, page === "resources" ? "resource" : "announcement")}><label>Class<select value={selectedClassId} onChange={(event) => setSelectedClassId(event.target.value)} required><option value="">Choose a class</option>{classes.map((item) => <option key={item.classId} value={item.classId}>{item.name}</option>)}</select></label><label>Topic<select value={post.topic} onChange={(event) => setPost({ ...post, topic: event.target.value })}><option value="all">All topics</option>{topics.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label><label className="teacher-wide">Title<input value={post.title} onChange={(event) => setPost({ ...post, title: event.target.value })} maxLength={160} required /></label>{page === "resources" && <label className="teacher-wide">HTTPS link<input type="url" value={post.url} onChange={(event) => setPost({ ...post, url: event.target.value })} pattern="https://.*" placeholder="https://example.edu/resource" required /></label>}<label className="teacher-wide">Details<textarea value={post.body} onChange={(event) => setPost({ ...post, body: event.target.value })} maxLength={3000} rows={5} required /></label><button className="dashboard-new" disabled={busy || !selectedClassId}>{busy ? "Publishing…" : "Publish to students"}<ArrowRight size={16} /></button></form></section><section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Published {page}</h2><p>Archive posts that are no longer current.</p></div></div><PostList posts={activePosts.filter((item) => item.kind === (page === "resources" ? "resource" : "announcement"))} onArchive={(id) => archive("posts", id)} busy={busy} /></section></>}
+      </>}
     </div>
   </main>;
 }

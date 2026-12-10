@@ -51,6 +51,7 @@ function ExamDesk({ assignment, attempt, studentEmail, remaining, busy, blocked,
     {confirming && <div className="proctor-gate" role="alertdialog" aria-modal="true" aria-labelledby="exam-submit-title"><section><h2 id="exam-submit-title">Submit this exam?</h2><p>{answeredCount} of {attempt.total} questions have an answer. Unanswered questions are scored as skipped. You cannot change answers after you submit.</p><div className="exam-confirm-actions"><button type="button" onClick={() => setConfirming(false)}>Keep working</button><button type="button" className="dashboard-new" onClick={() => { setConfirming(false); go(attempt.index, { submit: true }); }} disabled={busy}>Submit exam</button></div></section></div>}
   </section>;
 }
+const request = api;
 
 function formatTime(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

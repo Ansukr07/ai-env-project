@@ -27,6 +27,12 @@ export async function getPublishedAssignment(postId) {
   return post?.kind === "assignment" && post.status === "published" ? post : null;
 }
 
+export async function getAssignment(postId) {
+  if (connected()) return ClassroomPost.findOne({ postId, kind: "assignment" }).lean();
+  const post = memoryPosts.get(postId);
+  return post?.kind === "assignment" ? post : null;
+}
+
 export async function createClassroomPost(post) {
   const record = { ...post, status: "published", createdAt: new Date(), updatedAt: new Date() };
   if (connected()) return (await ClassroomPost.create(record)).toObject();
@@ -39,6 +45,15 @@ export async function archiveClassroomPost(postId, ownerId = null) {
   const record = memoryPosts.get(postId);
   if (!record || (ownerId && record.ownerId !== ownerId)) return null;
   record.status = "archived";
+  record.updatedAt = new Date();
+  return record;
+}
+
+export async function restoreClassroomPost(postId, ownerId) {
+  if (connected()) return ClassroomPost.findOneAndUpdate({ postId, ownerId, status: "archived" }, { $set: { status: "published" } }, { new: true }).lean();
+  const record = memoryPosts.get(postId);
+  if (!record || record.ownerId !== ownerId || record.status !== "archived") return null;
+  record.status = "published";
   record.updatedAt = new Date();
   return record;
 }

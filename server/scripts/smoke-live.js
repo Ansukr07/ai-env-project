@@ -5,6 +5,8 @@ import { teacherQuestionsForPractice } from "../src/services/teacherQuestionRepo
 import { AuthSession } from "../src/models/AuthSession.js";
 import { AssignmentCompletion } from "../src/models/AssignmentCompletion.js";
 import { ClassroomPost } from "../src/models/ClassroomPost.js";
+import { CampusClass } from "../src/models/CampusClass.js";
+import { ClassEnrollment } from "../src/models/ClassEnrollment.js";
 import { TeacherQuestion } from "../src/models/TeacherQuestion.js";
 import { User } from "../src/models/User.js";
 import mongoose from "mongoose";
@@ -33,31 +35,44 @@ async function signIn(email, password, role) {
 }
 
 async function run() {
+  const readiness = await call("/api/ready");
+  assert.equal(readiness.response.status, 200, `API readiness failed: ${JSON.stringify(readiness.data)}`);
+  assert.equal(readiness.data.dependencies.mongodb.connected, true);
   const health = await call("/api/health");
   assert.equal(health.response.status, 200);
   assert.equal(health.data.persistence, "mongodb", "API must be connected to MongoDB");
+  const staff = await signIn(process.env.SMOKE_STAFF_EMAIL, process.env.SMOKE_STAFF_PASSWORD, "staff");
+  assert.equal((await call("/api/admin/audit", staff)).response.status, 200);
+  assert.equal((await call("/api/admin/audit", { method: "GET" })).response.status, 401);
   const teacher = await signIn(process.env.DEMO_TEACHER_EMAIL, process.env.DEMO_TEACHER_PASSWORD, "teacher");
   const student = await signIn(process.env.DEMO_STUDENT_EMAIL, process.env.DEMO_STUDENT_PASSWORD, "student");
   const teacherMe = await call("/api/auth/me", teacher);
   const studentMe = await call("/api/auth/me", student);
+  const staffMe = await call("/api/auth/me", staff);
+  assert.equal(staffMe.data.user.userId, staff.user.userId);
   assert.equal(teacherMe.data.user.userId, teacher.user.userId);
   assert.equal(studentMe.data.user.userId, student.user.userId);
   assert.equal((await call("/api/teacher/workspace", student)).response.status, 403);
+  assert.equal((await call("/api/admin/audit", student)).response.status, 403);
   assert.equal((await call("/api/quiz/start", { ...teacher, method: "POST", body: {} })).response.status, 403);
 
   const suffix = Date.now().toString(36);
-  let assignmentId, announcementId, resourceId, questionId, sessionId, otherStudent;
+  let assignmentId, announcementId, resourceId, questionId, sessionId, otherStudent, classroomId;
   try {
-    const assignment = await call("/api/teacher/posts", { ...teacher, method: "POST", body: { kind: "assignment", title: `Smoke assignment ${suffix}`, body: "Observe one practical way to save water on campus and write down what changed.", topic: "water", dueAt: "2026-12-01" } });
+    const createdClass = await call("/api/teacher/classes", { ...teacher, method: "POST", body: { name: `Smoke class ${suffix}` } });
+    assert.equal(createdClass.response.status, 201);
+    classroomId = createdClass.data.classroom.classId;
+    assert.equal((await call("/api/student/classes/join", { ...student, method: "POST", body: { joinCode: createdClass.data.classroom.joinCode } })).response.status, 200);
+    const assignment = await call("/api/teacher/posts", { ...teacher, method: "POST", body: { classId: classroomId, kind: "assignment", title: `Smoke assignment ${suffix}`, body: "Observe one practical way to save water on campus and write down what changed.", topic: "water", dueAt: "2026-12-01" } });
     assert.equal(assignment.response.status, 201);
     assignmentId = assignment.data.post.postId;
-    const announcement = await call("/api/teacher/posts", { ...teacher, method: "POST", body: { kind: "announcement", title: `Smoke announcement ${suffix}`, body: "The sustainability assignment is available in your dashboard.", topic: "all" } });
+    const announcement = await call("/api/teacher/posts", { ...teacher, method: "POST", body: { classId: classroomId, kind: "announcement", title: `Smoke announcement ${suffix}`, body: "The sustainability assignment is available in your dashboard.", topic: "all" } });
     assert.equal(announcement.response.status, 201);
     announcementId = announcement.data.post.postId;
-    const resource = await call("/api/teacher/posts", { ...teacher, method: "POST", body: { kind: "resource", title: `Smoke resource ${suffix}`, body: "A guide for the water assignment.", topic: "water", url: "https://example.edu/water-guide" } });
+    const resource = await call("/api/teacher/posts", { ...teacher, method: "POST", body: { classId: classroomId, kind: "resource", title: `Smoke resource ${suffix}`, body: "A guide for the water assignment.", topic: "water", url: "https://example.edu/water-guide" } });
     assert.equal(resource.response.status, 201);
     resourceId = resource.data.post.postId;
-    const question = await call("/api/teacher/questions", { ...teacher, method: "POST", body: { category: "water", difficulty: 1, prompt: `Smoke question ${suffix}: what should you do before reporting a campus water leak?`, options: ["Note the location", "Ignore it", "Leave the tap running"], answer: 0, explanation: "A clear location helps facilities staff investigate and repair a leak." } });
+    const question = await call("/api/teacher/questions", { ...teacher, method: "POST", body: { classId: classroomId, category: "water", difficulty: 1, prompt: `Smoke question ${suffix}: what should you do before reporting a campus water leak?`, options: ["Note the location", "Ignore it", "Leave the tap running"], answer: 0, explanation: "A clear location helps facilities staff investigate and repair a leak." } });
     assert.equal(question.response.status, 201);
     questionId = question.data.questions[0].questionId;
     const classroom = await call("/api/classroom", student);
@@ -75,7 +90,7 @@ async function run() {
     assert.ok(workspace.data.questions.some((item) => item.questionId === questionId));
     assert.ok(workspace.data.posts.some((item) => item.postId === assignmentId));
     await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.MONGODB_DB_NAME, serverSelectionTimeoutMS: 10000 });
-    assert.ok((await teacherQuestionsForPractice()).some((item) => item.id === questionId));
+    assert.ok((await teacherQuestionsForPractice([classroomId])).some((item) => item.id === questionId));
     await mongoose.disconnect();
 
     const started = await call("/api/quiz/start", { ...student, method: "POST", body: { aggregateConsent: false } });
@@ -94,10 +109,10 @@ async function run() {
     assert.equal((await call(`/api/quiz/${sessionId}/resume`, otherStudent)).response.status, 404);
     assert.equal((await call(`/api/quiz/${sessionId}`, { ...otherStudent, method: "DELETE" })).response.status, 404);
     assert.ok(!(await call("/api/quiz/mine", otherStudent)).data.sessions.some((item) => item.sessionId === sessionId));
-    assert.equal((await call(`/api/student/completions/${assignmentId}`, { ...otherStudent, method: "PUT", body: { completed: true } })).response.status, 200);
-    assert.ok((await call("/api/student/completions", otherStudent)).data.postIds.includes(assignmentId));
+    assert.equal((await call(`/api/student/completions/${assignmentId}`, { ...otherStudent, method: "PUT", body: { completed: true } })).response.status, 404);
+    assert.ok(!(await call("/api/student/completions", otherStudent)).data.postIds.includes(assignmentId));
     assert.ok(!(await call("/api/student/completions", student)).data.postIds.includes(assignmentId));
-    assert.equal((await call(`/api/student/completions/${assignmentId}`, { ...otherStudent, method: "PUT", body: { completed: false } })).response.status, 200);
+    assert.equal((await call(`/api/student/completions/${assignmentId}`, { ...otherStudent, method: "PUT", body: { completed: false } })).response.status, 404);
 
     let current = started.data;
     let answers = 0;
@@ -112,7 +127,7 @@ async function run() {
     assert.ok(current.results?.categories?.length === 5);
     const completed = await call("/api/quiz/mine", student);
     assert.ok(completed.data.sessions.some((item) => item.sessionId === sessionId && item.phase === "complete"));
-    console.log("MongoDB-backed teacher publishing, student assignment, auth, ownership, and role checks passed.");
+    console.log("MongoDB-backed staff, teacher, student, assignment, auth, ownership, and role checks passed.");
   } finally {
     await Promise.allSettled([
       ...[assignmentId, announcementId, resourceId].filter(Boolean).map((id) => call(`/api/teacher/posts/${id}/archive`, { ...teacher, method: "POST" })),
@@ -122,6 +137,8 @@ async function run() {
     if (mongoose.connection.readyState !== 1) await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.MONGODB_DB_NAME, serverSelectionTimeoutMS: 10000 });
     await Promise.all([
       ClassroomPost.deleteMany({ postId: { $in: [assignmentId, announcementId, resourceId].filter(Boolean) } }),
+      CampusClass.deleteMany({ classId: { $in: [classroomId].filter(Boolean) } }),
+      ClassEnrollment.deleteMany({ classId: { $in: [classroomId].filter(Boolean) } }),
       TeacherQuestion.deleteMany({ questionId: { $in: [questionId].filter(Boolean) } }),
       ...(otherStudent ? [
         User.deleteOne({ userId: otherStudent.user.userId }),

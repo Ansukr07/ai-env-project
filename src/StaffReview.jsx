@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { api } from "./api.js";
-import { useFreshData } from "./useFreshData.js";
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Download, ExternalLink, FileText, Leaf, LoaderCircle, LogOut, Plus, RefreshCw, ShieldCheck, Sparkles, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Download, ExternalLink, FileText, Leaf, LogOut, Plus, RefreshCw, ShieldCheck, Sparkles, X } from "lucide-react";
 
 const categories = [
   ["waste", "Waste & recycling"],
@@ -18,11 +17,7 @@ function localDate(offsetDays = 0) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-async function request(path, key, options = {}) {
-  let body = options.body;
-  if (typeof body === "string") body = JSON.parse(body);
-  return api(path, { method: options.method, body, adminKey: key, signal: options.signal, headers: options.headers });
-}
+const request = (path, _key, options = {}) => api(path, options);
 
 function dateLabel(value) {
   return value ? new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "No review date";
@@ -32,9 +27,7 @@ function CategorySelect({ value, onChange }) {
   return <select value={value} onChange={onChange}>{categories.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select>;
 }
 
-export default function StaffReview({ onExit }) {
-  const [key, setKey] = useState("");
-  const [authorized, setAuthorized] = useState(false);
+export default function StaffReview({ onExit, onSignOut }) {
   const [sources, setSources] = useState([]);
   const [candidates, setCandidates] = useState([]);
   const [reviewChecks, setReviewChecks] = useState({});
@@ -48,6 +41,7 @@ export default function StaffReview({ onExit }) {
   const [classroomPosts, setClassroomPosts] = useState([]);
   const [classroomDraft, setClassroomDraft] = useState({ kind: "assignment", title: "", body: "", teacher: "", topic: "all", dueAt: "" });
   const [curriculum, setCurriculum] = useState({});
+  const [generatorReadiness, setGeneratorReadiness] = useState(null);
   const [analyticsBusy, setAnalyticsBusy] = useState(false);
   const [analyticsError, setAnalyticsError] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
@@ -63,11 +57,14 @@ export default function StaffReview({ onExit }) {
   const [materials, setMaterials] = useState([]);
   const [materialsNote, setMaterialsNote] = useState("");
 
-  const pendingCount = pendingTotal;
-  useFreshData(() => refresh().catch((reason) => { if (reason.name !== "AbortError") setError(reason.message); }), { enabled: authorized, busy });
+  useEffect(() => { void refresh().catch((reason) => setError(reason.message)); }, []);
 
-  async function refresh(activeKey = key, statusFilter = candidateStatus) {
-    const [sourceResponse, candidateResponse, pendingResponse, reportResponse, auditResponse, metaResponse, classroomResponse] = await Promise.all([
+  const pendingCount = pendingTotal;
+  const generatorReady = generatorReadiness?.available === true && generatorReadiness?.providerConfigured === true;
+  const hasApprovedGenerationSource = sources.some((item) => item.status === "approved" && (item.category === category || item.category === "all"));
+
+  async function refresh(activeKey = "", statusFilter = candidateStatus) {
+    const [sourceResponse, candidateResponse, pendingResponse, reportResponse, auditResponse, metaResponse, classroomResponse, readinessResponse] = await Promise.all([
       request("/api/admin/sources", activeKey),
       request(`/api/admin/candidates?status=${statusFilter}`, activeKey),
       request("/api/admin/candidates?status=pending_review", activeKey),
@@ -75,6 +72,7 @@ export default function StaffReview({ onExit }) {
       request("/api/admin/audit", activeKey),
       request("/api/quiz/meta", activeKey),
       request("/api/admin/classroom", activeKey),
+      fetch("/api/ready").then((response) => response.ok ? response.json() : null).catch(() => null),
     ]);
     setSources(sourceResponse.sources ?? []);
     setCandidates(candidateResponse.candidates ?? []);
@@ -83,32 +81,16 @@ export default function StaffReview({ onExit }) {
     setAuditEvents(auditResponse.events ?? []);
     setCurriculum(metaResponse.curriculum ?? {});
     setClassroomPosts(classroomResponse.posts ?? []);
-    await loadMaterials(activeKey);
-  }
-
-  async function loadMaterials(activeKey = key) {
-    try {
-      const body = await request("/api/admin/ai/uploads?status=pending_review", activeKey);
-      setMaterials(body.uploads ?? []);
-      setMaterialsNote("");
-    } catch (reason) {
-      setMaterials([]);
-      setMaterialsNote(reason.message);
-    }
-  }
-
-  async function signIn(event) {
-    event.preventDefault(); setBusy(true); setError(""); setNotice("");
-    try { await refresh(key); setAuthorized(true); }
-    catch (reason) { setError(reason.message); }
-    finally { setBusy(false); }
+    setGeneratorReadiness(readinessResponse?.dependencies?.generator ?? null);
+    try { const materialResponse = await api("/api/admin/ai/uploads?status=pending_review"); setMaterials(materialResponse.uploads ?? []); setMaterialsNote(""); }
+    catch (reason) { setMaterials([]); setMaterialsNote(reason.message); }
   }
 
   async function perform(action, successMessage, statusFilter = candidateStatus) {
     setBusy(true); setError(""); setNotice("");
     try {
       await action();
-      await refresh(key, statusFilter);
+      await refresh("", statusFilter);
       setNotice(successMessage);
     }
     catch (reason) { setError(reason.message); }
@@ -118,7 +100,7 @@ export default function StaffReview({ onExit }) {
   async function addSource(event) {
     event.preventDefault();
     await perform(async () => {
-      await request("/api/admin/sources", key, { method: "POST", body: JSON.stringify(source) });
+      await request("/api/admin/sources", "", { method: "POST", body: JSON.stringify(source) });
       setSource({ title: "", url: "", owner: "", category: "waste", excerpt: "", effectiveDate: localDate(), reviewDate: localDate(365) });
       setSourceOpen(false);
     }, "Source draft saved. Review its details before approving it.");
@@ -127,31 +109,31 @@ export default function StaffReview({ onExit }) {
   async function publishClassroomPost(event) {
     event.preventDefault();
     await perform(async () => {
-      await request("/api/admin/classroom", key, { method: "POST", body: JSON.stringify(classroomDraft) });
+      await request("/api/admin/classroom", "", { method: "POST", body: JSON.stringify(classroomDraft) });
       setClassroomDraft((current) => ({ ...current, title: "", body: "", dueAt: "" }));
     }, "Post published to the student dashboard.");
   }
 
   async function archivePost(postId) {
-    await perform(() => request(`/api/admin/classroom/${encodeURIComponent(postId)}/archive`, key, { method: "POST" }), "Post archived from the student dashboard.");
+    await perform(() => request(`/api/admin/classroom/${encodeURIComponent(postId)}/archive`, "", { method: "POST" }), "Post archived from the student dashboard.");
   }
 
   async function generateCandidate(event) {
     event.preventDefault();
     await perform(async () => {
-      await request("/api/admin/candidates/generate", key, { method: "POST", body: JSON.stringify({ category, concept, difficulty: Number(difficulty) }) });
+      await request("/api/admin/candidates/generate", "", { method: "POST", body: JSON.stringify({ category, concept, difficulty: Number(difficulty) }) });
       setCandidateStatus("pending_review");
     }, "Question candidate generated and added to the review queue.", "pending_review");
   }
 
   async function updateSourceStatus(sourceId, nextStatus) {
     const action = nextStatus === "approved" ? "approve" : "revoke";
-    await perform(() => request(`/api/admin/sources/${sourceId}/${action}`, key, { method: "POST" }), nextStatus === "approved" ? "Source approved for question generation." : "Source revoked. Questions using it are no longer served in new sessions.");
+    await perform(() => request(`/api/admin/sources/${sourceId}/${action}`, "", { method: "POST" }), nextStatus === "approved" ? "Source approved for question generation." : "Source revoked. Questions using it are no longer served in new sessions.");
   }
 
   async function reviewCandidate(candidateId, decision) {
     const checks = reviewChecks[candidateId] ?? {};
-    await perform(() => request(`/api/admin/candidates/${candidateId}/${decision}`, key, { method: "POST", ...(decision === "approve" ? { body: JSON.stringify({ reviewChecklist: checks }) } : {}) }), decision === "approve" ? "Question approved with its quality review recorded." : "Question candidate rejected.");
+    await perform(() => request(`/api/admin/candidates/${candidateId}/${decision}`, "", { method: "POST", ...(decision === "approve" ? { body: JSON.stringify({ reviewChecklist: checks }) } : {}) }), decision === "approve" ? "Question approved with its quality review recorded." : "Question candidate rejected.");
   }
 
   function toggleReviewCheck(candidateId, field, checked) {
@@ -167,7 +149,7 @@ export default function StaffReview({ onExit }) {
   async function changeCandidateStatus(event) {
     const next = event.target.value;
     setCandidateStatus(next); setBusy(true); setError("");
-    try { const result = await request(`/api/admin/candidates?status=${next}`, key); setCandidates(result.candidates ?? []); }
+    try { const result = await request(`/api/admin/candidates?status=${next}`, ""); setCandidates(result.candidates ?? []); }
     catch (reason) { setError(reason.message); }
     finally { setBusy(false); }
   }
@@ -175,13 +157,13 @@ export default function StaffReview({ onExit }) {
   async function changeReportStatus(event) {
     const next = event.target.value;
     setReportStatus(next); setBusy(true); setError("");
-    try { const result = await request(`/api/admin/reports?status=${next}`, key); setReports(result.reports ?? []); }
+    try { const result = await request(`/api/admin/reports?status=${next}`, ""); setReports(result.reports ?? []); }
     catch (reason) { setError(reason.message); }
     finally { setBusy(false); }
   }
 
   async function reviewReport(questionId) {
-    await perform(() => request(`/api/admin/reports/${encodeURIComponent(questionId)}/review`, key, { method: "POST" }), "Question report reviewed.");
+    await perform(() => request(`/api/admin/reports/${encodeURIComponent(questionId)}/review`, "", { method: "POST" }), "Question report reviewed.");
   }
 
   async function quarantineReport(questionId) {
@@ -189,19 +171,19 @@ export default function StaffReview({ onExit }) {
     if (!reason) return;
     const note = window.prompt("Add a short reviewer note (optional).", "");
     if (note === null) return;
-    await perform(() => request(`/api/admin/reports/${encodeURIComponent(questionId)}/quarantine`, key, { method: "POST", body: JSON.stringify({ reason, note }) }), "Question quarantined and removed from student sessions.");
+    await perform(() => request(`/api/admin/reports/${encodeURIComponent(questionId)}/quarantine`, "", { method: "POST", body: JSON.stringify({ reason, note }) }), "Question quarantined and removed from student sessions.");
   }
 
   async function restoreReport(questionId) {
-    await perform(() => request(`/api/admin/reports/${encodeURIComponent(questionId)}/restore`, key, { method: "POST" }), "Question restored for student sessions.");
+    await perform(() => request(`/api/admin/reports/${encodeURIComponent(questionId)}/restore`, "", { method: "POST" }), "Question restored for student sessions.");
   }
 
   async function loadAnalytics() {
     setAnalyticsBusy(true); setAnalyticsError("");
     try {
       const [overview, replay] = await Promise.all([
-        request("/api/admin/analytics/overview", key),
-        request("/api/admin/analytics/adaptation-replay", key),
+        request("/api/admin/analytics/overview", ""),
+        request("/api/admin/analytics/adaptation-replay", ""),
       ]);
       setAnalytics(overview);
       setAdaptationReplay(replay);
@@ -213,7 +195,7 @@ export default function StaffReview({ onExit }) {
   async function downloadEvaluation() {
     setExportBusy(true); setAnalyticsError(""); setExportNotice("");
     try {
-      const response = await fetch("/api/admin/analytics/evaluation.csv", { credentials: "same-origin", cache: "no-store", headers: { "x-admin-key": key } });
+      const response = await fetch("/api/admin/analytics/evaluation.csv", { credentials: "same-origin" });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || "The evaluation export could not be downloaded.");
@@ -228,27 +210,12 @@ export default function StaffReview({ onExit }) {
     finally { setExportBusy(false); }
   }
 
-  function signOut() { setKey(""); setAuthorized(false); setSources([]); setCandidates([]); setClassroomPosts([]); setMaterials([]); setMaterialsNote(""); setPendingTotal(0); setAnalytics(null); setAdaptationReplay(null); setAuditEvents([]); setError(""); setNotice(""); }
+  function signOut() { void onSignOut(); }
 
   return (
     <main id="main-content" tabIndex={-1} className="staff-shell page-shell">
-      <button className="back-link" onClick={authorized ? signOut : onExit}><ArrowLeft size={15} /> {authorized ? "Sign out" : "Back to student assignment"}</button>
-      {!authorized ? (
-        <section className="staff-login">
-          <div className="staff-emblem"><ShieldCheck size={22} /></div>
-          <p className="eyebrow"><span className="eyebrow-line" /> Staff workspace</p>
-          <h1>Review the<br /><em>source of truth.</em></h1>
-          <p className="staff-intro">Approve campus guidance and review generated questions before students can see them.</p>
-          <form className="staff-login-form" onSubmit={signIn}>
-            <label htmlFor="staff-key">Staff review key</label>
-            <input id="staff-key" type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} placeholder="Enter the API staff key" required />
-            <button className="button button-primary" type="submit" disabled={busy}>{busy ? <><LoaderCircle className="spin" size={16} /> Checking…</> : <>Open review workspace <ArrowRight size={16} /></>}</button>
-          </form>
-          <p className="staff-security-note"><ShieldCheck size={14} /> The key stays in this page’s memory and clears when you sign out.</p>
-          {error && <p className="inline-error" role="alert">{error}</p>}
-        </section>
-      ) : (
-        <>
+      <button className="back-link" onClick={onExit}><ArrowLeft size={15} /> Back to home</button>
+      <>
           <header className="staff-heading">
             <div><p className="eyebrow"><span className="eyebrow-line" /> EcoGyaan · Staff</p><h1>Content <em>review.</em></h1><p>Only reviewed sources and approved questions can shape a student’s practice.</p></div>
             <div className="staff-heading-actions"><span className="staff-queue-count"><i /> {pendingCount} waiting for review</span><button className="icon-button" title="Refresh lists" onClick={() => perform(refresh, "Review lists updated.")} disabled={busy}><RefreshCw size={16} className={busy ? "spin" : ""} /></button><button className="icon-button" title="Sign out" onClick={signOut}><LogOut size={16} /></button></div>
@@ -271,9 +238,9 @@ export default function StaffReview({ onExit }) {
           </section>
 
           <section className="staff-section" aria-labelledby="ai-materials-title">
-            <div className="staff-section-heading"><div><h2 id="ai-materials-title">Teacher materials</h2><p>Approve class notes, links, and PDFs before they can be retrieved for grounded questions.</p></div><FileText size={20} /></div>
+            <div className="staff-section-heading"><div><h2 id="ai-materials-title">Teacher materials</h2><p>Review class notes, links, and PDFs before retrieval.</p></div><FileText size={20} /></div>
             {materialsNote && <p className="staff-alert is-error" role="status">{materialsNote}</p>}
-            {materials.length ? <div className="classroom-published-list">{materials.map((item) => <article key={item.upload_id}><div><strong>{item.original_name || item.source_url || "Untitled material"}</strong><span>{item.kind} · {item.topic || "topic not set"} · {item.teacher_name || item.owner_id}</span><p>{item.extracted_text_preview}</p></div><div><button onClick={() => perform(() => request(`/api/admin/ai/uploads/${encodeURIComponent(item.upload_id)}/approve`, key, { method: "POST" }), "Material approved for retrieval.")} disabled={busy}>Approve</button><button onClick={() => perform(() => request(`/api/admin/ai/uploads/${encodeURIComponent(item.upload_id)}/reject`, key, { method: "POST", body: JSON.stringify({ note: "Does not match the campus topic." }) }), "Material rejected.")} disabled={busy}>Reject</button></div></article>)}</div> : <p>No teacher materials are waiting for review.</p>}
+            {materials.length ? <div className="classroom-published-list">{materials.map((item) => <article key={item.upload_id}><div><strong>{item.original_name || item.source_url || "Untitled material"}</strong><span>{item.kind} · {item.topic || "topic not set"}</span><p>{item.extracted_text_preview}</p></div><div><button onClick={() => perform(() => api(`/api/admin/ai/uploads/${encodeURIComponent(item.upload_id)}/approve`, { method: "POST" }), "Material approved for retrieval.")} disabled={busy}>Approve</button><button onClick={() => perform(() => api(`/api/admin/ai/uploads/${encodeURIComponent(item.upload_id)}/reject`, { method: "POST", body: { note: "Does not match the campus topic." } }), "Material rejected.")} disabled={busy}>Reject</button></div></article>)}</div> : <p>No teacher materials are waiting for review.</p>}
           </section>
 
           <section className="analytics-panel" aria-labelledby="analytics-title">
@@ -349,8 +316,9 @@ export default function StaffReview({ onExit }) {
                 <label>Topic<CategorySelect value={category} onChange={changeGenerationCategory} /></label>
                 <label>Concept<select value={concept} onChange={(event) => setConcept(event.target.value)} required>{(curriculum[category]?.concepts ?? []).map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
                 <label>Difficulty<select value={difficulty} onChange={(event) => setDifficulty(event.target.value)}><option value="1">1 · Starting out</option><option value="2">2 · Building</option><option value="3">3 · Going deeper</option></select></label>
-                <button className="button button-dark" type="submit" disabled={busy || !sources.some((item) => item.status === "approved" && (item.category === category || item.category === "all"))}>Generate candidate <ArrowRight size={15} /></button>
-                {!sources.some((item) => item.status === "approved" && (item.category === category || item.category === "all")) && <p className="form-hint">Approve a current source for this topic to generate a question.</p>}
+                <button className="button button-dark" type="submit" disabled={busy || !generatorReady || !hasApprovedGenerationSource}>Generate candidate <ArrowRight size={15} /></button>
+                {!generatorReady && <p className="form-hint" role="status">{generatorReadiness === null ? "Generator status is unavailable. Check API readiness and refresh the lists." : !generatorReadiness.available ? "Question generation service is offline. Configure GENERATOR_URL and start the generator." : "Generator is running without an AI provider. Configure its provider key before generating."}</p>}
+                {!hasApprovedGenerationSource && <p className="form-hint">Approve a current source for this topic to generate a question.</p>}
               </form>
               <div className="candidate-list-heading"><h3>Review queue</h3><select aria-label="Candidate status filter" value={candidateStatus} onChange={changeCandidateStatus}><option value="pending_review">Pending review</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="stale">Stale sources</option></select></div>
               <div className="candidate-list">
@@ -375,8 +343,7 @@ export default function StaffReview({ onExit }) {
             </section>
           </div>
           <p className="staff-footnote"><ShieldCheck size={14} /> Generated items stay out of student sessions until a reviewer approves them. Source changes make related candidates stale.</p>
-        </>
-      )}
+      </>
     </main>
   );
 }

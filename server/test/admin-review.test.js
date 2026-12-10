@@ -19,7 +19,7 @@ test("candidate approval requires and records all quality attestations", async (
 
   const app = express();
   app.use(express.json());
-  app.use("/api/admin", adminContentRouter);
+  app.use("/api/admin", (req, _res, next) => { req.user = { userId: "test-staff", role: "staff" }; next(); }, adminContentRouter);
   const server = app.listen(0);
   t.after(() => { server.close(); if (previousKey === undefined) delete process.env.ADMIN_API_KEY; else process.env.ADMIN_API_KEY = previousKey; });
   await new Promise((resolve) => server.once("listening", resolve));

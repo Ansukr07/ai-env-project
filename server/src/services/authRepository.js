@@ -70,3 +70,11 @@ export async function deleteAuthSession(token) {
   if (connected()) await AuthSession.deleteOne({ tokenHash: hash });
   else sessions.delete(hash);
 }
+
+export async function studentNamesByIds(userIds) {
+  if (!userIds.length) return [];
+  const records = connected()
+    ? await User.find({ userId: { $in: userIds }, role: "student" }).select({ userId: 1, name: 1, _id: 0 }).lean()
+    : [...users.values()].filter((item) => item.role === "student" && userIds.includes(item.userId));
+  return records.map(({ userId, name }) => ({ userId, name }));
+}

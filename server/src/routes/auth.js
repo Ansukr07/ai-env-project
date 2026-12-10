@@ -13,6 +13,9 @@ router.post("/signup", asyncHandler(async (req, res) => {
     || typeof password !== "string" || password.length < 10 || password.length > 128 || !["student", "teacher"].includes(role)) {
     return res.status(400).json({ error: "Enter a name, valid email, password of at least 10 characters, and student or teacher role." });
   }
+  if (role === "teacher" && (process.env.NODE_ENV === "production" || process.env.VERCEL)) {
+    return res.status(403).json({ error: "Teacher accounts must be approved by the institution." });
+  }
   let user;
   try { user = await createUser({ name: name.trim(), email: normalizedEmail, password, role }); }
   catch (error) { if (error.status === 409 || error.code === 11000) return res.status(409).json({ error: "An account with this email already exists." }); throw error; }

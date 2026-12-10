@@ -1,3 +1,4 @@
+import { createCampusClass, joinCampusClass } from "../src/services/classRepository.js";
 import assert from "node:assert/strict";
 import express from "express";
 import test from "node:test";
@@ -65,7 +66,9 @@ test("assignment due date, reveal gate, and teacher-only submissions", async (t)
   t.after(() => server.close());
   await new Promise((resolve) => server.once("listening", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const publish = (body) => fetch(`${base}/api/teacher/posts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(async (response) => ({ response, data: await response.json() }));
+  const classroom = await createCampusClass(teacher.userId, "Integrity test class");
+  await joinCampusClass(student.userId, classroom.joinCode);
+  const publish = (body) => fetch(`${base}/api/teacher/posts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, classId: classroom.classId }) }).then(async (response) => ({ response, data: await response.json() }));
 
   current = teacher;
   const expired = await publish({ kind: "assignment", title: "Past due sorting", body: "Answer the question before the due date.", topic: "waste", dueAt: "2000-01-01", questions: [question] });

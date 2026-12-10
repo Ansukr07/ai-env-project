@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import express from "express";
 import test from "node:test";
 import { adminAiRouter, normalizeTeacherUpload, teacherAiRouter } from "../src/routes/aiGateway.js";
-import { resetAdminFailures } from "../src/middleware/requireAdmin.js";
 import { publicInsight, responsesForWeakness } from "../src/services/aiInsight.js";
 
 function fetchRouting(previous, onAi) {
@@ -38,29 +37,25 @@ test("teacher material uploads keep the signed-in teacher and reject a spoofed i
   assert.equal(String(forwarded.url).endsWith("/teacher/uploads"), true);
 });
 
-test("staff review of AI uploads requires the staff key and does not forward it", async (t) => {
-  const previousKey = process.env.ADMIN_API_KEY;
+test("staff review of AI uploads requires staff sign-in and does not forward credentials", async (t) => {
   const previousFetch = globalThis.fetch;
-  process.env.ADMIN_API_KEY = "staff-secret";
-  resetAdminFailures();
   let forwarded;
   globalThis.fetch = fetchRouting(previousFetch, async (_url, options) => {
     forwarded = options;
     return { ok: true, json: async () => [{ upload_id: "up-2", status: "pending_review" }] };
   });
   const app = express();
+  app.use((req, _res, next) => { if (req.get("x-test-role") === "staff") req.user = { userId: "staff-review", role: "staff" }; next(); });
   app.use("/api/admin", adminAiRouter);
   const server = app.listen(0);
   t.after(() => {
     server.close();
-    resetAdminFailures();
     globalThis.fetch = previousFetch;
-    if (previousKey === undefined) delete process.env.ADMIN_API_KEY; else process.env.ADMIN_API_KEY = previousKey;
   });
   await new Promise((resolve) => server.once("listening", resolve));
   const url = `http://127.0.0.1:${server.address().port}/api/admin/ai/uploads`;
   assert.equal((await fetch(url)).status, 401);
-  const response = await fetch(url, { headers: { "x-admin-key": "staff-secret" } });
+  const response = await fetch(url, { headers: { "x-test-role": "staff" } });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).uploads[0].upload_id, "up-2");
   assert.equal(forwarded.headers["X-Staff-Id"], "staff-review");

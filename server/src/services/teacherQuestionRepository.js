@@ -26,8 +26,9 @@ export async function archiveTeacherQuestion(questionId, ownerId = null) {
   return record;
 }
 
-export async function teacherQuestionsForPractice() {
-  return (await listTeacherQuestions()).map((question) => ({
+export async function teacherQuestionsForPractice(classIds = []) {
+  const allowed = new Set(classIds);
+  return (await listTeacherQuestions()).filter((question) => question.classId && allowed.has(question.classId)).map((question) => ({
     id: question.questionId,
     questionVersion: question.questionId,
     category: question.category,

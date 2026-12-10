@@ -9,3 +9,7 @@ generator/**/__pycache__/
 !.env.compose.example
 server/.env
 generator/.env
+
+# Transient presentation generation and inspection data
+.chart-data-*/
+.ppt-build/

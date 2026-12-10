@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 const classroomPostSchema = new mongoose.Schema({
   postId: { type: String, required: true, unique: true, index: true },
   ownerId: { type: String, index: true },
+  classId: { type: String, index: true },
   kind: { type: String, enum: ["assignment", "announcement", "resource"], required: true, index: true },
   title: { type: String, required: true, trim: true, maxlength: 160 },
   body: { type: String, required: true, trim: true, maxlength: 3000 },

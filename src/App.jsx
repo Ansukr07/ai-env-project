@@ -26,6 +26,7 @@ import {
 import StaffReview from "./StaffReview.jsx";
 import TeacherDashboard from "./TeacherDashboard.jsx";
 import StudentQuestionAssignment from "./StudentQuestionAssignment.jsx";
+import StudentGradedExams from "./StudentGradedExams.jsx";
 import AuthScreen from "./AuthScreen.jsx";
 import { api, clearSessionShortcuts, forgetSavedSessionId, pruneSessionShortcuts, readActiveSessionId, saveActiveSessionId, setUnauthorizedHandler } from "./api.js";
 import { useFreshData } from "./useFreshData.js";
@@ -47,7 +48,7 @@ const featureCards = [
   { title: "Explanations as you go", description: "See why an answer works before moving on to the next practice question.", group: "Practice", Icon: BookOpen },
   { title: "A fresh final check", description: "Answer new questions after practice to see what stayed with you.", group: "Assessment", Icon: CheckCircle2 },
   { title: "Topic-by-topic results", description: "See your starting point and final check across waste, water, energy, e-waste, and plastics.", group: "Results", Icon: BarChart3 },
-  { title: "Saved assignments", description: "Return to an unfinished assignment or revisit results from your account.", group: "Results", Icon: RotateCcw },
+  { title: "Saved practice", description: "Return to unfinished practice or revisit results from your account.", group: "Results", Icon: RotateCcw },
   { title: "Your choice to share", description: "Choose whether your answers may contribute to de-identified campus trends.", group: "Privacy", Icon: LockKeyhole },
 ];
 function Brand() {
@@ -71,14 +72,14 @@ function DeleteCheckIn({ sessionId, onDelete }) {
   return (
     <div className="delete-checkin">
       {!confirming ? (
-        <button className="delete-checkin-link" onClick={() => setConfirming(true)} disabled={busy}><Trash2 size={14} /> Delete this assignment</button>
+        <button className="delete-checkin-link" onClick={() => setConfirming(true)} disabled={busy}><Trash2 size={14} /> Delete this practice session</button>
       ) : (
-        <div className="delete-checkin-confirm" role="group" aria-label="Confirm assignment deletion">
-          <p>Delete this assignment, its answers, and its question reports permanently? This also removes it from campus trends.</p>
-          <div><button className="delete-checkin-confirm-button" onClick={confirmDelete} disabled={busy}>{busy ? "Deleting…" : "Delete answers"}</button><button className="delete-checkin-cancel" onClick={() => { setConfirming(false); setError(""); }} disabled={busy}>Keep assignment</button></div>
+        <div className="delete-checkin-confirm" role="group" aria-label="Confirm practice session deletion">
+          <p>Delete this practice session, its answers, and its question reports permanently? This also removes it from campus trends.</p>
+          <div><button className="delete-checkin-confirm-button" onClick={confirmDelete} disabled={busy}>{busy ? "Deleting…" : "Delete answers"}</button><button className="delete-checkin-cancel" onClick={() => { setConfirming(false); setError(""); }} disabled={busy}>Keep practice session</button></div>
         </div>
       )}
-      {error && <p className="delete-checkin-error" role="alert">{error} The assignment is still saved; try again.</p>}
+      {error && <p className="delete-checkin-error" role="alert">{error} The practice session is still saved; try again.</p>}
     </div>
   );
 }
@@ -128,40 +129,42 @@ const sampleAssignments = [
 const dashboardNav = [
   { page: "overview", label: "Overview", Icon: LayoutDashboard },
   { page: "assignments", label: "Assignments", Icon: ClipboardList },
+  { page: "exams", label: "Graded exams", Icon: LockKeyhole },
   { page: "announcements", label: "Announcements", Icon: Megaphone },
   { page: "analysis", label: "Results analysis", Icon: BarChart3 },
   { page: "topics", label: "Topics", Icon: Leaf },
   { page: "resources", label: "Resources", Icon: BookOpen },
 ];
 const dashboardPageCopy = {
-  overview: ["Your learning space", "Pick up where you left off, or see what your latest assignment revealed."],
+  overview: ["Your learning space", "Pick up where you left off, or see what your latest practice revealed."],
   assignments: ["Assignments", "Activities from your teachers, together in one place."],
+  exams: ["Graded exams", "Scheduled assessments assigned to your account."],
   announcements: ["Announcements", "Updates from your teachers and campus learning space."],
   analysis: ["Results analysis", "See how your assessment scores and topic results change over time."],
-  topics: ["Topics", "Explore the five areas covered by your assignments."],
+  topics: ["Topics", "Explore the five areas covered by your practice and assignments."],
   resources: ["Resources", "Links from your teachers and guidance matched to your learning."],
 };
 const legacyDashboardHashes = { "#student-assignments": "assignments", "#student-announcements": "announcements", "#student-checkins": "assignments", "#student-topics": "topics", "#student-resources": "resources" };
 function dashboardPageFromLocation() {
   const slug = window.location.pathname.split("/")[2];
   if (slug === "check-ins") return "assignments";
-  return dashboardPageCopy[slug] ? slug : legacyDashboardHashes[window.location.hash] ?? "overview";
+  if (dashboardPageCopy[slug]) return slug;
+  return "overview";
 }
 
-const demoAnalysisSessions = [
-  { createdAt: "2026-07-06T12:00:00.000Z", results: { scoreBefore: 48, scoreAfter: 63, changePoints: 15, categories: [{ id: "waste", postScore: 67 }, { id: "water", postScore: 50 }, { id: "energy", postScore: 67 }, { id: "ewaste", postScore: 50 }, { id: "plastics", postScore: 80 }] } },
-  { createdAt: "2026-08-03T12:00:00.000Z", results: { scoreBefore: 55, scoreAfter: 69, changePoints: 14, categories: [{ id: "waste", postScore: 67 }, { id: "water", postScore: 67 }, { id: "energy", postScore: 67 }, { id: "ewaste", postScore: 67 }, { id: "plastics", postScore: 80 }] } },
-  { createdAt: "2026-09-07T12:00:00.000Z", results: { scoreBefore: 60, scoreAfter: 74, changePoints: 14, categories: [{ id: "waste", postScore: 83 }, { id: "water", postScore: 67 }, { id: "energy", postScore: 67 }, { id: "ewaste", postScore: 83 }, { id: "plastics", postScore: 80 }] } },
-  { createdAt: "2026-10-05T12:00:00.000Z", results: { scoreBefore: 65, scoreAfter: 78, changePoints: 13, categories: [{ id: "waste", postScore: 83 }, { id: "water", postScore: 83 }, { id: "energy", postScore: 67 }, { id: "ewaste", postScore: 83 }, { id: "plastics", postScore: 80 }] } },
-];
-const demoTopicScores = { waste: 72, water: 64, energy: 78, ewaste: 56, plastics: 83 };
-function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessionsLoading, onStart, onResume, onDelete, onAbout, loading, error, notice, aggregateConsent, onConsentChange }) {
+function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessionsLoading, savedSessionsError, onRetrySavedSessions, onStart, onResume, onDelete, onAbout, loading, error, notice, aggregateConsent, onConsentChange }) {
   const [activeAssignmentId, setActiveAssignmentId] = useState(() => window.location.pathname.match(/^\/dashboard\/assignments\/([^/]+)$/)?.[1] ?? null);
   const [classroomPosts, setClassroomPosts] = useState([]);
+  const [joinedClasses, setJoinedClasses] = useState([]);
+  const [joinCode, setJoinCode] = useState("");
+  const [joinError, setJoinError] = useState("");
+  const [classesLoading, setClassesLoading] = useState(true);
+  const [joiningClass, setJoiningClass] = useState(false);
   const [classroomLoading, setClassroomLoading] = useState(true);
   const [classroomError, setClassroomError] = useState("");
   const [doneAssignments, setDoneAssignments] = useState([]);
   const [completedTopicResults, setCompletedTopicResults] = useState([]);
+  const [archivedAttempts, setArchivedAttempts] = useState([]);
   const [completionError, setCompletionError] = useState("");
   const [classroomRecovered, setClassroomRecovered] = useState(false);
   const [savingCompletion, setSavingCompletion] = useState(false);
@@ -180,16 +183,6 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
       setClassroomError(reason.message);
     } finally { setClassroomLoading(false); }
   }
-  async function refreshCompletions({ signal } = {}) {
-    try {
-      const response = await api("/api/student/completions", { signal });
-      setDoneAssignments(response.postIds ?? []);
-      setCompletedTopicResults(response.results ?? []);
-      setCompletionError("");
-    } catch (reason) {
-      if (reason.name !== "AbortError") setCompletionError(reason.message);
-    }
-  }
   useFreshData(({ signal }) => Promise.all([loadClassroom({ signal }), refreshCompletions({ signal })]), { enabled: !activeAssignmentId, busy: savingCompletion });
   useEffect(() => {
     const syncAssignmentRoute = () => setActiveAssignmentId(window.location.pathname.match(/^\/dashboard\/assignments\/([^/]+)$/)?.[1] ?? null);
@@ -197,7 +190,44 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
     return () => window.removeEventListener("popstate", syncAssignmentRoute);
   }, []);
   useEffect(() => { if (page !== "assignments") setActiveAssignmentId(null); }, [page]);
-  useEffect(() => { void loadClassroom(); void refreshCompletions(); }, [page, user.userId]);
+  async function refreshClassroom() {
+    setClassroomLoading(true);
+    try { const response = await api("/api/classroom"); setClassroomPosts(response.posts ?? []); setClassroomError(""); }
+    catch (reason) { setClassroomError(reason.message); }
+    finally { setClassroomLoading(false); }
+  }
+  async function refreshClasses() {
+    setClassesLoading(true);
+    try { const response = await api("/api/student/classes"); setJoinedClasses(response.classes ?? []); setJoinError(""); }
+    finally { setClassesLoading(false); }
+  }
+  async function joinClass(event) {
+    event.preventDefault(); setJoinError(""); setJoiningClass(true);
+    try {
+      await api("/api/student/classes/join", { method: "POST", body: JSON.stringify({ joinCode }) });
+      setJoinCode("");
+      await Promise.all([refreshClasses(), refreshClassroom()]);
+    } catch (reason) { setJoinError(reason.message); }
+    finally { setJoiningClass(false); }
+  }
+  async function leaveClass(classId) {
+    setJoinError(""); setJoiningClass(true);
+    try {
+      await api(`/api/student/classes/${encodeURIComponent(classId)}`, { method: "DELETE" });
+      await Promise.all([refreshClasses(), refreshClassroom(), refreshCompletions()]);
+    } catch (reason) { setJoinError(reason.message); }
+    finally { setJoiningClass(false); }
+  }
+  useEffect(() => { void refreshClasses().catch((reason) => setJoinError(reason.message)); }, [user.userId]);
+  async function refreshCompletions({ signal } = {}) {
+    try {
+      const response = await api("/api/student/completions", { signal });
+      setDoneAssignments(response.postIds ?? []);
+      setCompletedTopicResults(response.results ?? []);
+      setArchivedAttempts(response.activeAttempts ?? []);
+      setCompletionError("");
+    } catch (reason) { if (reason.name !== "AbortError") setCompletionError(reason.message); }
+  }
   async function toggleAssignment(postId) {
     const completed = !doneAssignments.includes(postId);
     setSavingCompletion(true);
@@ -222,72 +252,77 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
     void refreshCompletions();
   }
   const publishedAssignments = classroomPosts.filter((post) => post.kind === "assignment");
-  const demoFromServer = publishedAssignments.find((post) => post.postId === demoProctoredAssignment.postId);
-  const demoAssignment = { ...demoProctoredAssignment, ...demoFromServer, demo: true, proctored: true, hasQuestions: true };
-  const otherAssignments = publishedAssignments.filter((post) => post.postId !== demoProctoredAssignment.postId);
-  const assignments = [demoAssignment, ...otherAssignments, ...(otherAssignments.length ? [] : sampleAssignments)];
+  const assignments = publishedAssignments;
   const announcements = classroomPosts.filter((post) => post.kind === "announcement");
   const teacherResources = classroomPosts.filter((post) => post.kind === "resource" && post.url);
   const completed = savedSessions.filter((session) => session.phase === "complete" && session.results);
   const inProgress = savedSessions.filter((session) => session.phase !== "complete" && session.phase !== "unavailable");
   const latestResult = completed[0]?.results;
   const categoryScores = dashboardTopics.map((topic) => ({ ...topic, result: latestResult?.categories?.find((category) => category.id === topic.id) }));
-  const latestAssignmentResult = completedTopicResults.find((item) => item.topicScores && Object.keys(item.topicScores).length);
-  const hasAssignmentScores = Boolean(latestAssignmentResult);
-  const useExampleChart = !latestResult && !hasAssignmentScores;
-  const topicChartData = categoryScores.map(({ id, label, result }) => ({
-    id,
-    label,
-    before: latestResult ? result?.baselineScore ?? null : null,
-    after: latestResult ? result?.postScore ?? null : hasAssignmentScores ? latestAssignmentResult.topicScores?.[id]?.percent ?? null : demoTopicScores[id],
-  }));
+  const latestAssignmentResult = completedTopicResults[0];
+  const topicChartData = categoryScores.map(({ id, label, result }) => ({ id, label, before: latestResult ? result?.baselineScore ?? null : null, after: latestResult ? result?.postScore ?? null : latestAssignmentResult?.topicScores?.[id]?.percent ?? null }));
+  const hasTopicResults = Boolean(latestResult || latestAssignmentResult);
   const nextSession = inProgress[0];
   const currentProgress = nextSession ? Math.min(100, Math.round(((nextSession.index ?? 0) / (nextSession.total || 35)) * 100)) : 0;
-  if (page === "assignments" && activeAssignmentId) return <StudentQuestionAssignment postId={activeAssignmentId} studentEmail={user.email} onClose={closeAssignment} onSubmitted={(postId) => { setDoneAssignments((current) => current.includes(postId) ? current : [...current, postId]); void refreshCompletions(); void loadClassroom(); }} />;
+  const workCounts = [
+    { label: "Completed", value: completed.length + doneAssignments.length, tone: "complete" },
+    { label: "In progress", value: inProgress.length, tone: "progress" },
+    { label: "Assigned", value: assignments.length, tone: "assigned" },
+  ];
+  const workScale = Math.max(1, ...workCounts.map((item) => item.value));
+  if (page === "assignments" && activeAssignmentId) return <StudentQuestionAssignment postId={activeAssignmentId} onClose={closeAssignment} onSubmitted={(postId) => { setDoneAssignments((current) => current.includes(postId) ? current : [...current, postId]); void refreshCompletions(); }} />;
+  if (page === "exams") return <StudentGradedExams />;
   return (
     <main id="main-content" tabIndex={-1} className="dashboard-shell">
       <aside className="dashboard-sidebar" aria-label="Student navigation">
         <nav>{dashboardNav.map(({ page: navPage, label, Icon }) => <a key={navPage} className={page === navPage ? "is-current" : ""} aria-current={page === navPage ? "page" : undefined} href={navPage === "overview" ? "/dashboard" : `/dashboard/${navPage}`} onClick={(event) => { event.preventDefault(); onNavigate(navPage); }}><Icon size={18} /> {label}</a>)}</nav>
         <div className="dashboard-side-note"><img src="/icon-logo-hero.svg" alt="" /><p>Little choices add up. Explore your understanding, one question at a time.</p><button onClick={onAbout}>About the assignment <ArrowRight size={14} /></button></div>
       </aside>
-      <div className="dashboard-main" id="student-overview">
-        <div className="dashboard-heading"><div><p className="dashboard-context">EcoGyaan</p><h1>{dashboardPageCopy[page][0]}</h1><p>{dashboardPageCopy[page][1]}</p></div><div className="dashboard-heading-actions"><button className="dashboard-about" onClick={onAbout}>How it works</button><button className="dashboard-new" onClick={() => onNavigate("assignments")}>Assignments <ArrowRight size={17} /></button></div></div>
+      <div className={`dashboard-main${page === "assignments" ? " dashboard-assignments-page" : ""}`} id="student-overview">
+        <div className="dashboard-heading"><div>{page !== "assignments" && <p className="dashboard-context">EcoGyaan</p>}<h1>{dashboardPageCopy[page][0]}</h1><p>{dashboardPageCopy[page][1]}</p></div><div className="dashboard-heading-actions"><button className="dashboard-about" onClick={onAbout}>How it works</button>{page !== "assignments" && <button className="dashboard-new" onClick={() => onNavigate("assignments")}>Assignments <ArrowRight size={17} /></button>}</div></div>
         {error && <p className="inline-error" role="alert">{error}</p>}
+        {savedSessionsError && <p className="inline-error" role="alert">Saved practice could not be loaded. {savedSessionsError} <button type="button" onClick={onRetrySavedSessions} disabled={savedSessionsLoading}>Retry</button></p>}
+        {page === "overview" && classroomError && <p className="inline-error" role="alert">Teacher posts could not be loaded. {classroomError} <button type="button" onClick={refreshClassroom}>Retry</button></p>}
+        {page === "overview" && completionError && <p className="inline-error" role="alert">Assignment progress could not be loaded. {completionError} <button type="button" onClick={refreshCompletions}>Retry</button></p>}
         {notice && <p className="saved-checkin-notice" role="status">{notice}</p>}
         {page === "overview" && <>
         <section className="dashboard-stats" aria-label="Your assignment summary">
-          <div><span>Completed assignments</span><strong>{savedSessionsLoading ? "—" : completed.length + doneAssignments.length}</strong><small>Saved to your account</small></div>
-          <div><span>In progress</span><strong>{savedSessionsLoading ? "—" : inProgress.length}</strong><small>{nextSession ? `${nextSession.index ?? 0} of ${nextSession.total ?? 35} questions reached` : "Ready when you are"}</small></div>
-          <div><span>Latest final score</span><strong>{latestResult?.scoreAfter == null ? "—" : `${latestResult.scoreAfter}%`}</strong><small>{latestResult ? "A short quiz signal, not a grade" : "Finish an assignment to see this"}</small></div>
-          <div><span>Assignments</span><strong>{classroomLoading ? "—" : assignments.length}</strong><small>{publishedAssignments.length ? "Posted by teachers" : "Example activities to explore"}</small></div>
+          <div><span>Completed work</span><strong>{savedSessionsLoading || savedSessionsError ? "—" : completed.length + doneAssignments.length}</strong><small>Saved to your account</small></div>
+          <div><span>In progress</span><strong>{savedSessionsLoading || savedSessionsError ? "—" : inProgress.length}</strong><small>{nextSession ? `${nextSession.index ?? 0} of ${nextSession.total ?? 35} questions reached` : "Ready when you are"}</small></div>
+          <div><span>Latest final score</span><strong>{latestResult?.scoreAfter == null ? "—" : `${latestResult.scoreAfter}%`}</strong><small>{latestResult ? "A short quiz signal, not a grade" : "Finish a practice assessment to see this"}</small></div>
+          <div><span>Assignments</span><strong>{classroomLoading || classroomError ? "—" : assignments.length}</strong><small>Posted by teachers</small></div>
         </section>
-        <section className="dashboard-continue" aria-labelledby="continue-heading"><div><span className="dashboard-panel-icon"><BookOpen size={24} /></span><h2 id="continue-heading">{nextSession ? "Continue your assignment" : "A good place to start"}</h2><p>{nextSession ? `Question ${(nextSession.index ?? 0) + 1} of ${nextSession.total ?? 35} is waiting for you.` : "Explore five campus sustainability topics through a guided 35-question assignment."}</p>{nextSession && <div className="dashboard-progress" role="progressbar" aria-label="Current assignment progress" aria-valuenow={nextSession.index ?? 0} aria-valuemin={0} aria-valuemax={nextSession.total || 35}><span style={{ width: `${currentProgress}%` }} /></div>}<button onClick={() => nextSession ? onResume(nextSession.sessionId) : onStart(aggregateConsent)} disabled={loading}>{loading ? "Opening…" : nextSession ? "Continue learning" : "Start learning"}<ArrowRight size={17} /></button><button type="button" onClick={() => { onNavigate("assignments"); openAssignment(demoProctoredAssignment.postId); }}>Take proctored demo exam <ArrowRight size={17} /></button></div><img src="/icon-logo-hero.svg" alt="" /></section>
-        <label className="dashboard-consent"><input type="checkbox" checked={aggregateConsent} onChange={(event) => onConsentChange(event.target.checked)} /><span><strong>Optional campus trends:</strong> include this new assignment’s answers in de-identified group results. Your choice does not affect participation or personal results.</span></label>
+        <div className="dashboard-insights">
+          <section className="dashboard-chart-panel dashboard-overview-chart" aria-labelledby="dashboard-chart-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-chart-title">Topic performance</h2><p>{latestResult ? "Latest practice · starting point and final check" : latestAssignmentResult ? "Latest teacher assignment · topic scores" : "Your five sustainability topics"}</p></div><button className="dashboard-chart-link" onClick={() => onNavigate("analysis")}>View analysis <ArrowRight size={15} /></button></div>
+            {hasTopicResults ? <Suspense fallback={<div className="dashboard-chart-loading" aria-label="Loading topic chart" />}><DashboardTopicChart data={topicChartData} showComparison={Boolean(latestResult)} isDemo={false} /></Suspense> : <div className="dashboard-topic-empty"><div className="dashboard-topic-gridlines" aria-hidden="true"><span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span></div><div className="dashboard-topic-empty-copy"><BarChart3 size={28} /><strong>Your scores will appear here</strong><p>Finish a practice assessment or a scored assignment to compare your topics.</p></div></div>}
+            <p className="dashboard-chart-foot">{hasTopicResults ? "Scores reflect the questions in your latest result; topics without questions have no score." : "No results yet. Your first assessment will establish a starting point."}</p>
+          </section>
+          <section className="dashboard-chart-panel dashboard-work-panel" aria-labelledby="dashboard-work-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-work-title">Work at a glance</h2><p>Practice and teacher assignments</p></div><ClipboardList size={20} /></div><div className="dashboard-work-chart" role="img" aria-label={workCounts.map((item) => `${item.label}: ${item.value}`).join("; ")}>{workCounts.map((item) => <div className="dashboard-work-row" key={item.label}><div><span>{item.label}</span><strong>{item.value}</strong></div><div className="dashboard-work-track"><span className={`dashboard-work-fill ${item.tone}`} style={{ width: `${item.value ? Math.max(5, item.value / workScale * 100) : 0}%` }} /></div></div>)}</div><p className="dashboard-work-note">{workCounts.some((item) => item.value) ? "A quick view of your current learning activity." : "Your activity will build here as you start learning."}</p><button className="dashboard-work-action" onClick={() => onNavigate("assignments")}>Explore assignments <ArrowRight size={16} /></button></section>
+        </div>
+        <section className="dashboard-continue" aria-labelledby="continue-heading"><div><span className="dashboard-panel-icon"><BookOpen size={24} /></span><h2 id="continue-heading">{nextSession ? "Continue your practice" : "A good place to start"}</h2><p>{nextSession ? `Question ${(nextSession.index ?? 0) + 1} of ${nextSession.total ?? 35} is waiting for you.` : "Explore five campus sustainability topics through a guided 35-question practice assessment."}</p>{nextSession && <div className="dashboard-progress" role="progressbar" aria-label="Current assignment progress" aria-valuenow={nextSession.index ?? 0} aria-valuemin={0} aria-valuemax={nextSession.total || 35}><span style={{ width: `${currentProgress}%` }} /></div>}<button onClick={() => nextSession ? onResume(nextSession.sessionId) : onStart(aggregateConsent)} disabled={loading}>{loading ? "Opening…" : nextSession ? "Continue learning" : "Start learning"}<ArrowRight size={17} /></button></div><img src="/icon-logo-hero.svg" alt="" /></section>
+        <label className="dashboard-consent"><input type="checkbox" checked={aggregateConsent} onChange={(event) => onConsentChange(event.target.checked)} /><span><strong>Optional campus trends:</strong> include this new practice session’s answers in de-identified group results. Your choice does not affect participation or personal results.</span></label>
         <div className="dashboard-overview-links">{dashboardNav.filter(({ page: navPage }) => navPage !== "overview").map(({ page: navPage, label, Icon }) => <button key={navPage} onClick={() => onNavigate(navPage)}><Icon size={19} /><span>{label}</span><ArrowRight size={15} /></button>)}</div>
         </>}
-        {page === "assignments" && <section className="dashboard-classroom-section" id="student-assignments" data-freshness="classroom" aria-labelledby="student-assignments-title">
-          <div className="dashboard-section-heading"><div><h2 id="student-assignments-title">Assignments</h2><p>{publishedAssignments.length ? "Question assignments are scored. Activities can be marked done." : "These labeled examples are not teacher-assigned."}</p></div><ClipboardList size={21} /></div>
-          {classroomError && <p className="dashboard-classroom-error" role="alert">Teacher posts could not be loaded. {classroomError}</p>}
-          {classroomRecovered && !classroomError && <p className="saved-checkin-notice" role="status">Updated just now</p>}
-          {completionError && <p className="dashboard-classroom-error" role="alert">Assignment progress could not be saved. {completionError}</p>}
+        {page === "assignments" && <section className="dashboard-classroom-section" aria-label="Your classes"><div className="dashboard-section-heading"><div><h2>Your classes</h2><p>Join a teacher's class to receive its assignments and updates.</p></div></div><form onSubmit={joinClass}><label>Class join code <input value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase())} maxLength={12} pattern="[A-Fa-f0-9]{12}" required /></label><button className="dashboard-new" disabled={joiningClass}>{joiningClass ? "Joining…" : "Join class"}</button></form>{joinError && <p className="dashboard-classroom-error" role="alert">{joinError} <button type="button" onClick={() => void refreshClasses().catch((reason) => setJoinError(reason.message))}>Retry</button></p>}{classesLoading && <p>Loading your classes…</p>}{joinedClasses.length > 0 && <div className="dashboard-session-list">{joinedClasses.map((item) => <div className="dashboard-session" key={item.classId}><div><strong>{item.name}</strong><small>Leaving hides this class’s posts and saved assignment results until you rejoin.</small></div><button type="button" onClick={() => leaveClass(item.classId)} disabled={joiningClass}>Leave class</button></div>)}</div>}</section>}
+        {page === "assignments" && <section className="dashboard-classroom-section" id="student-assignments" aria-labelledby="student-assignments-title">
+          <div className="dashboard-section-heading"><div><h2 id="student-assignments-title">Assignments</h2><p>Activities posted by your teachers</p></div><ClipboardList size={21} /></div>
+          {classroomError && <p className="dashboard-classroom-error" role="alert">Teacher posts could not be loaded. {classroomError} <button type="button" onClick={refreshClassroom}>Retry</button></p>}
+          {completionError && <p className="dashboard-classroom-error" role="alert">Assignment progress could not be loaded or saved. {completionError} <button type="button" onClick={refreshCompletions}>Retry</button></p>}
+          {!classroomLoading && !classroomError && !assignments.length && <div className="dashboard-assignment-empty"><span className="dashboard-assignment-empty-icon"><ClipboardList size={25} /></span><strong>No assignments yet</strong><p>{joinedClasses.length ? "Your teachers’ assignments will appear here when they’re posted." : "Join a class above to see assignments from your teachers."}</p></div>}
           <div className="dashboard-assignment-grid">{assignments.map((assignment) => {
             const done = doneAssignments.includes(assignment.postId);
             const isQuestion = Boolean(assignment.questionCount || assignment.hasQuestions);
             const topicLabel = dashboardTopics.find((topic) => topic.id === assignment.topic)?.label ?? "All topics";
-            const kindLabel = assignment.demo ? "Demo · Proctored exam" : assignment.sample ? "Example" : assignment.proctored ? "Proctored exam" : isQuestion ? "Question assignment" : "Activity";
-            return <article className="dashboard-assignment" key={assignment.postId}><div className="dashboard-assignment-top"><span className="dashboard-assignment-icon"><ClipboardList size={20} /></span><span className="dashboard-assignment-status">{kindLabel}{done ? " · Done" : ""}</span></div><h3>{assignment.title}</h3><p className="dashboard-assignment-meta">{topicLabel}{assignment.dueAt ? ` · Due ${new Date(assignment.dueAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}</p><details><summary>View details</summary><p>{assignment.body}</p><small>{assignment.demo ? "Demo exam · fullscreen, one tab, warnings are recorded" : assignment.sample ? "Example activity · not assigned by a teacher" : `Posted by ${assignment.teacher}`}</small></details><button className={done ? "is-done" : ""} onClick={() => isQuestion ? openAssignment(assignment.postId) : toggleAssignment(assignment.postId)}>{isQuestion ? <>{done ? "View results" : "Open questions"} <ArrowRight size={15} /></> : done ? <><Check size={15} /> Mark as not done</> : <>Mark done <ArrowRight size={15} /></>}</button></article>;
+            return <article className="dashboard-assignment" key={assignment.postId}><div className="dashboard-assignment-top"><span className="dashboard-assignment-icon"><ClipboardList size={20} /></span><span className="dashboard-assignment-status">{done ? "Done" : "Assigned"}</span></div><h3>{assignment.title}</h3><p className="dashboard-assignment-meta">{topicLabel}{assignment.dueAt ? ` · Due ${new Date(assignment.dueAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}</p><details><summary>View details</summary><p>{assignment.body}</p><small>{`Posted by ${assignment.teacher}`}</small></details><button className={done ? "is-done" : ""} onClick={() => assignment.questionCount ? openAssignment(assignment.postId) : toggleAssignment(assignment.postId)}>{assignment.questionCount ? <>{done ? "View results" : "Start assignment"} <ArrowRight size={15} /></> : done ? <><Check size={15} /> Mark as not done</> : <>Mark done <ArrowRight size={15} /></>}</button></article>;
           })}</div>
-          <p className="dashboard-classroom-foot">{publishedAssignments.length ? "Question assignments are submitted and scored. Activity completion is saved to your account and is not a teacher grade." : "Example activities are for preview only. They are not assigned by a teacher."}</p>
+          {(archivedAttempts.length > 0 || completedTopicResults.some((item) => item.status === "archived")) && <div className="dashboard-session-list" aria-label="Archived assignments">{archivedAttempts.map((item) => <div className="dashboard-session" key={item.postId}><span className="dashboard-session-icon"><BookOpen size={19} /></span><div><strong>{item.title}</strong><small>Archived · question {item.index + 1} of {item.total} in progress</small></div><button type="button" onClick={() => openAssignment(item.postId)}>Continue</button></div>)}{completedTopicResults.filter((item) => item.status === "archived").map((item) => <div className="dashboard-session" key={item.postId}><span className="dashboard-session-icon"><CheckCircle2 size={19} /></span><div><strong>{item.title}</strong><small>Archived · {item.score} / {item.total} correct</small></div><button type="button" onClick={() => openAssignment(item.postId)}>View results</button></div>)}</div>}
+          <p className="dashboard-classroom-foot">Question assignments are submitted and scored. Activity completion is saved to your account.</p>
         </section>}
-        {page === "announcements" && <section className="dashboard-classroom-section" id="student-announcements" aria-labelledby="student-announcements-title"><div className="dashboard-section-heading"><div><h2 id="student-announcements-title">Teacher announcements</h2><p>Updates posted to your student space</p></div><Megaphone size={21} /></div>{announcements.length ? <div className="dashboard-announcement-list">{announcements.map((post) => <article key={post.postId}><span className="dashboard-announcement-icon"><Megaphone size={20} /></span><div><h3>{post.title}</h3><p className="dashboard-announcement-by">{post.teacher} · {new Date(post.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</p><p>{post.body}</p></div></article>)}</div> : <div className="dashboard-announcement-empty"><Megaphone size={24} /><div><strong>No teacher announcements yet</strong><p>New posts will appear here when a teacher publishes an update.</p></div></div>}</section>}
-        {page === "analysis" && <Suspense fallback={<div className="analysis-empty">Loading your graphs…</div>}><ResultsAnalysis sessions={completed} loading={savedSessionsLoading} topics={dashboardTopics} demoSessions={useExampleChart ? demoAnalysisSessions : []} /></Suspense>}
-        {page === "overview" && <section className="dashboard-chart-panel dashboard-overview-chart" aria-labelledby="dashboard-chart-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-chart-title">{useExampleChart ? "Example data" : "Your topic snapshot"}</h2><p>{latestResult ? "Latest practice assessment · before and after" : hasAssignmentScores ? "Latest teacher assignment · topic scores" : "Example data · not your scores"}</p></div><TrendingUp size={21} /></div>
-            <Suspense fallback={<div className="dashboard-chart-loading" aria-label="Loading topic chart" />}><DashboardTopicChart data={topicChartData} showComparison={Boolean(latestResult)} isDemo={useExampleChart} /></Suspense>
-            <p className="dashboard-chart-foot">{useExampleChart ? "Example data for preview only. It is hidden once you have a completed check-in or assignment topic scores." : "Scores reflect your own check-in or assignment. Topics without a score are left blank."}</p>
-        </section>}
-        {page === "assignments" && <><section className="dashboard-activity dashboard-checkins-page" id="student-checkins" aria-labelledby="dashboard-activity-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-activity-title">Personal practice assessment</h2><p>Return to your work or revisit results</p></div><button className="dashboard-new" onClick={() => onStart(aggregateConsent)} disabled={loading}>{loading ? "Starting…" : "Start practice"}<ArrowRight size={16} /></button></div>{savedSessionsLoading ? <p className="dashboard-activity-empty">Looking for saved assignments in your account…</p> : savedSessions.length ? <div className="dashboard-session-list">{savedSessions.map((saved) => <div className="dashboard-session" key={saved.sessionId}><span className="dashboard-session-icon">{saved.phase === "complete" ? <CheckCircle2 size={19} /> : <BookOpen size={19} />}</span><div><strong>{saved.phase === "complete" ? "Completed assignment" : saved.phase === "unavailable" ? "Assignment unavailable" : "Assignment in progress"}</strong><small>{saved.phase === "complete" ? `${saved.results?.scoreAfter ?? "—"}% final score · results ready` : saved.phase === "unavailable" ? "Try opening it again" : `${saved.index ?? 0} of ${saved.total ?? 35} questions reached`}</small></div><button onClick={() => onResume(saved.sessionId)} disabled={loading}>{saved.phase === "complete" ? "View" : "Open"}</button><DeleteCheckIn sessionId={saved.sessionId} onDelete={onDelete} /></div>)}</div> : <div className="dashboard-activity-empty"><BookOpen size={28} /><strong>No saved assignment yet</strong><p>Start the sustainability assignment to track your progress here.</p></div>}</section><label className="dashboard-consent"><input type="checkbox" checked={aggregateConsent} onChange={(event) => onConsentChange(event.target.checked)} /><span><strong>Optional campus trends:</strong> include this assignment’s answers in de-identified group results. Your choice does not affect participation or personal results.</span></label></>}
+        {page === "announcements" && <section className="dashboard-classroom-section" id="student-announcements" aria-labelledby="student-announcements-title"><div className="dashboard-section-heading"><div><h2 id="student-announcements-title">Teacher announcements</h2><p>Updates posted to your student space</p></div><Megaphone size={21} /></div>{classroomLoading ? <p className="dashboard-activity-empty">Loading announcements…</p> : classroomError ? <p className="dashboard-classroom-error" role="alert">Announcements could not be loaded. <button type="button" onClick={refreshClassroom}>Retry</button></p> : announcements.length ? <div className="dashboard-announcement-list">{announcements.map((post) => <article key={post.postId}><span className="dashboard-announcement-icon"><Megaphone size={20} /></span><div><h3>{post.title}</h3><p className="dashboard-announcement-by">{post.teacher} · {new Date(post.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</p><p>{post.body}</p></div></article>)}</div> : <div className="dashboard-announcement-empty"><Megaphone size={24} /><div><strong>No teacher announcements yet</strong><p>New posts will appear here when a teacher publishes an update.</p></div></div>}</section>}
+        {page === "analysis" && <Suspense fallback={<div className="analysis-empty">Loading your graphs…</div>}><ResultsAnalysis sessions={completed} loading={savedSessionsLoading} topics={dashboardTopics} /></Suspense>}
+        {page === "assignments" && <><section className="dashboard-activity dashboard-checkins-page" id="student-checkins" aria-labelledby="dashboard-activity-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-activity-title">Personal practice assessment</h2><p>Return to your work or revisit results</p></div><button className="dashboard-new" onClick={() => onStart(aggregateConsent)} disabled={loading}>{loading ? "Starting…" : "Start practice"}<ArrowRight size={16} /></button></div>{savedSessionsLoading ? <p className="dashboard-activity-empty">Looking for saved practice in your account…</p> : savedSessionsError ? <p className="dashboard-activity-empty">Saved practice is unavailable. Use Retry above to load it.</p> : savedSessions.length ? <div className="dashboard-session-list">{savedSessions.map((saved) => <div className="dashboard-session" key={saved.sessionId}><span className="dashboard-session-icon">{saved.phase === "complete" ? <CheckCircle2 size={19} /> : <BookOpen size={19} />}</span><div><strong>{saved.phase === "complete" ? "Completed practice" : saved.phase === "unavailable" ? "Practice unavailable" : "Practice in progress"}</strong><small>{saved.phase === "complete" ? `${saved.results?.scoreAfter ?? "—"}% final score · results ready` : saved.phase === "unavailable" ? "Try opening it again" : `${saved.index ?? 0} of ${saved.total ?? 35} questions reached`}</small></div><button onClick={() => onResume(saved.sessionId)} disabled={loading}>{saved.phase === "complete" ? "View" : "Open"}</button><DeleteCheckIn sessionId={saved.sessionId} onDelete={onDelete} /></div>)}</div> : <div className="dashboard-activity-empty"><BookOpen size={28} /><strong>No saved practice yet</strong><p>Start a practice assessment to track your progress here.</p></div>}</section><label className="dashboard-consent"><input type="checkbox" checked={aggregateConsent} onChange={(event) => onConsentChange(event.target.checked)} /><span><strong>Optional campus trends:</strong> include this practice session’s answers in de-identified group results. Your choice does not affect participation or personal results.</span></label></>}
         {page === "topics" && <section className="dashboard-topics" id="student-topics" aria-labelledby="dashboard-topics-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-topics-title">Explore the five topics</h2><p>Each topic appears in your starting point and final check.</p></div></div><div className="dashboard-topic-grid">{categoryScores.map(({ id, label, summary, result }) => <article key={id}><div><Leaf size={18} /><span>{result?.baselineMastery == null ? "Not assessed yet" : `${result.baselineMastery}% starting point`}</span></div><h3>{label}</h3><p>{summary}</p></article>)}</div></section>}
-        {page === "resources" && <section className="dashboard-resources" id="student-resources" aria-labelledby="student-resources-title"><div className="dashboard-section-heading"><div><h2 id="student-resources-title">Learning resources</h2><p>Links shared by teachers and guidance from your latest assignment</p></div><BookOpen size={21} /></div>{teacherResources.length > 0 && <div className="dashboard-resource-list">{teacherResources.map((resource) => <a key={resource.postId} href={resource.url} target="_blank" rel="noreferrer"><span>{resource.teacher} · {resource.topic}</span><strong>{resource.title}</strong><ExternalLink size={15} /><small>{resource.body}</small></a>)}</div>}{latestResult?.resources?.length > 0 && <><h3>Guidance for your latest assignment</h3><div className="dashboard-resource-list">{latestResult.resources.map((resource) => <a key={`${resource.category}-${resource.url}`} href={resource.url} target="_blank" rel="noreferrer"><span>{resource.category}</span><strong>{resource.title}</strong><ExternalLink size={15} /></a>)}</div></>}{!teacherResources.length && !latestResult?.resources?.length && <div className="dashboard-resource-empty">No resources have been shared yet. Your teachers can publish links here.</div>}</section>}
+        {page === "resources" && <section className="dashboard-resources" id="student-resources" aria-labelledby="student-resources-title"><div className="dashboard-section-heading"><div><h2 id="student-resources-title">Learning resources</h2><p>Links shared by teachers and guidance from your latest assignment</p></div><BookOpen size={21} /></div>{classroomLoading && <p className="dashboard-activity-empty">Loading teacher resources…</p>}{classroomError && <p className="dashboard-classroom-error" role="alert">Teacher resources could not be loaded. <button type="button" onClick={refreshClassroom}>Retry</button></p>}{!classroomError && teacherResources.length > 0 && <div className="dashboard-resource-list">{teacherResources.map((resource) => <a key={resource.postId} href={resource.url} target="_blank" rel="noreferrer"><span>{resource.teacher} · {resource.topic}</span><strong>{resource.title}</strong><ExternalLink size={15} /><small>{resource.body}</small></a>)}</div>}{latestResult?.resources?.length > 0 && <><h3>Guidance for your latest assignment</h3><div className="dashboard-resource-list">{latestResult.resources.map((resource) => <a key={`${resource.category}-${resource.url}`} href={resource.url} target="_blank" rel="noreferrer"><span>{resource.category}</span><strong>{resource.title}</strong><ExternalLink size={15} /></a>)}</div></>}{!classroomLoading && !classroomError && !teacherResources.length && !latestResult?.resources?.length && <div className="dashboard-resource-empty">No resources have been shared yet. Your teachers can publish links here.</div>}</section>}
         <p className="dashboard-privacy"><LockKeyhole size={15} /> Your assignment progress is linked to your account and can be deleted at any time.</p>
       </div>
     </main>
@@ -564,10 +599,12 @@ function Results({ results, onRestart, sessionId, onDelete }) {
 }
 
 export default function App() {
-  const [view, setView] = useState(() => window.location.pathname.startsWith("/dashboard") ? "dashboard" : window.location.pathname === "/teacher" ? "teacher" : window.location.pathname === "/auth" ? "auth" : "landing");
+  const [view, setView] = useState(() => window.location.pathname.startsWith("/dashboard") ? "dashboard" : window.location.pathname === "/teacher" ? "teacher" : window.location.pathname === "/staff" ? "staff" : window.location.pathname.startsWith("/practice/") ? "quiz" : window.location.pathname === "/auth" ? "auth" : "landing");
   const [authUser, setAuthUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [memoryDemo, setMemoryDemo] = useState(false);
   const [dashboardPage, setDashboardPage] = useState(dashboardPageFromLocation);
+  const [routeTick, setRouteTick] = useState(0);
   const [current, setCurrent] = useState(null);
   const [pendingNext, setPendingNext] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -582,6 +619,8 @@ export default function App() {
   const [resumeSessionId, setResumeSessionId] = useState(null);
   const [savedSessions, setSavedSessions] = useState([]);
   const [savedSessionsLoading, setSavedSessionsLoading] = useState(true);
+  const [savedSessionsError, setSavedSessionsError] = useState("");
+  const savedSessionsRequest = useRef(0);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -596,7 +635,9 @@ export default function App() {
         window.scrollTo({ top: 0 });
       }
       setDashboardPage(dashboardPageFromLocation());
-      setView(window.location.pathname.startsWith("/dashboard") ? "dashboard" : window.location.pathname === "/teacher" ? "teacher" : window.location.pathname === "/auth" ? "auth" : "landing");
+      const practiceId = window.location.pathname.match(/^\/practice\/([^/]+)$/)?.[1];
+      if (practiceId) { setView("quiz"); setRouteTick((value) => value + 1); return; }
+      setView(window.location.pathname.startsWith("/dashboard") ? "dashboard" : window.location.pathname === "/teacher" ? "teacher" : window.location.pathname === "/staff" ? "staff" : window.location.pathname.startsWith("/practice/") ? "quiz" : window.location.pathname === "/auth" ? "auth" : "landing");
     };
     onHistoryChange();
     window.addEventListener("popstate", onHistoryChange);
@@ -621,6 +662,18 @@ export default function App() {
     });
     return () => setUnauthorizedHandler(null);
   }, []);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    let active = true;
+    api("/api/health").then((status) => { if (active) setMemoryDemo(status.persistence === "memory-demo"); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api("/api/auth/me").then((result) => { if (active) setAuthUser(result.user); }).catch(() => { if (active) setAuthUser(null); }).finally(() => { if (active) setAuthLoading(false); });
+    return () => { active = false; };
+  }, []);
   useFreshData(async ({ signal }) => {
     if (meAt.current && Date.now() - meAt.current < 30000) return;
     try {
@@ -643,9 +696,16 @@ export default function App() {
   }, { enabled: true, debounceMs: 500, focusDebounceMs: 30000 });
 
   useEffect(() => {
+    if (authLoading || authUser?.role !== "student") return;
+    const practiceId = window.location.pathname.match(/^\/practice\/([^/]+)$/)?.[1];
+    if (practiceId) void resume(decodeURIComponent(practiceId), false);
+  }, [authLoading, authUser?.userId, routeTick]);
+
+  useEffect(() => {
     if (authLoading || !authUser) return;
     if (authUser.role === "teacher" && view === "dashboard") showTeacher();
     if (authUser.role === "student" && view === "teacher") showDashboard();
+    if (authUser.role === "staff" && view !== "staff") showStaff();
   }, [authLoading, authUser, view]);
 
   function showDashboard(requestedPage = "overview") {
@@ -671,6 +731,12 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }
 
+  function showStaff() {
+    if (window.location.pathname !== "/staff") window.history.pushState({}, "", "/staff");
+    setView("staff");
+    window.scrollTo({ top: 0 });
+  }
+
   function showSignIn() {
     if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
     setView("auth");
@@ -679,7 +745,9 @@ export default function App() {
 
   function signedIn(user) {
     setAuthUser(user);
-    if (user.role === "teacher") {
+    if (user.role === "staff") {
+      window.history.pushState({}, "", "/staff"); setView("staff");
+    } else if (user.role === "teacher") {
       window.history.pushState({}, "", "/teacher"); setView("teacher");
     } else {
       window.history.pushState({}, "", "/dashboard"); setDashboardPage("overview"); setView("dashboard");
@@ -695,27 +763,25 @@ export default function App() {
     showLanding();
   }
 
-  function applyMine(sessions) {
-    const list = sessions ?? [];
-    pruneSessionShortcuts(list.map((item) => item.sessionId));
-    setSavedSessions(list);
-    setSavedSessionsLoading(false);
-  }
-  const studentDashboard = !authLoading && authUser?.role === "student" && view === "dashboard";
-  const { reload: reloadMine } = useFreshData(async ({ signal }) => {
+  async function loadSavedSessions() {
+    const request = ++savedSessionsRequest.current;
+    setSavedSessionsLoading(true);
+    setSavedSessionsError("");
     try {
-      const { sessions } = await api("/api/quiz/mine", { signal });
-      applyMine(sessions);
-    } catch (error) {
-      if (error.name === "AbortError" || signal.aborted) return;
-      setSavedSessionsLoading(false);
+      const { sessions } = await api("/api/quiz/mine");
+      if (request === savedSessionsRequest.current) setSavedSessions(sessions ?? []);
+    } catch (reason) {
+      if (request === savedSessionsRequest.current) setSavedSessionsError(reason.message);
+    } finally {
+      if (request === savedSessionsRequest.current) setSavedSessionsLoading(false);
     }
-  }, { enabled: studentDashboard });
+  }
+
   useEffect(() => {
     if (authLoading) return;
-    if (authUser?.role !== "student") { setSavedSessions([]); setSavedSessionsLoading(false); }
-  }, [authLoading, authUser]);
-  useEffect(() => { if (studentDashboard) reloadMine(); }, [dashboardPage, studentDashboard, reloadMine]);
+    if (authUser?.role !== "student") { savedSessionsRequest.current++; setSavedSessions([]); setSavedSessionsError(""); setSavedSessionsLoading(false); return; }
+    void loadSavedSessions();
+  }, [authLoading, authUser?.userId]);
 
   async function start(consented = aggregateConsent) {
     setBusy(true); setError(""); setNotice("");
@@ -726,17 +792,19 @@ export default function App() {
       setSessionId(response.sessionId); setCurrent(response.question); setIndex(response.index); setTotal(response.total); setPhase(response.phase);
       setSavedSessions((saved) => [response, ...saved.filter((item) => item.sessionId !== response.sessionId)]);
       setSelectionReason(null);
-      setPendingNext(null); setFeedback(null); setResults(null); setView("quiz");
+      setPendingNext(null); setFeedback(null); setResults(null);
+      window.history.pushState({}, "", `/practice/${encodeURIComponent(response.sessionId)}`); setView("quiz");
     } catch (reason) { setError(reason.message); }
     finally { setBusy(false); }
   }
 
-  async function resume(savedSessionId = resumeSessionId || readActiveSessionId()) {
+  async function resume(savedSessionId = resumeSessionId || readActiveSessionId(), navigate = true) {
     if (!savedSessionId) return;
     setResumeLoading(true); setError("");
     try {
       const response = await api(`/api/quiz/${encodeURIComponent(savedSessionId)}/resume`);
       saveActiveSessionId(savedSessionId);
+      if (navigate && window.location.pathname !== `/practice/${encodeURIComponent(savedSessionId)}`) window.history.pushState({}, "", `/practice/${encodeURIComponent(savedSessionId)}`);
       setSessionId(response.sessionId); setIndex(response.index); setTotal(response.total); setPhase(response.phase);
       setSavedSessions((saved) => saved.map((item) => item.sessionId === response.sessionId ? response : item));
       setSelectionReason(response.selectionReason ?? null); setPendingNext(response.feedback ? response.question : null);
@@ -750,6 +818,7 @@ export default function App() {
       }
     } catch (reason) {
       setError(reason.message);
+      if (window.location.pathname.startsWith("/practice/")) showDashboard("assignments");
       if (reason.status === 404 || reason.status === 409) {
         forgetSavedSessionId(savedSessionId);
         setSavedSessions((saved) => saved.filter((item) => item.sessionId !== savedSessionId));
@@ -812,7 +881,7 @@ export default function App() {
     await api(`/api/quiz/${encodeURIComponent(id)}`, { method: "DELETE" });
     forgetSavedSessionId(id);
     setSavedSessions((saved) => saved.filter((item) => item.sessionId !== id));
-    setNotice("Assignment, answers, and question reports deleted.");
+    setNotice("Practice session, answers, and question reports deleted.");
     if (sessionId === id) {
       setCurrent(null); setPendingNext(null); setFeedback(null); setResults(null); setSessionId(null); setIndex(0); setPhase("baseline"); setAggregateConsent(false); setSelectionReason(null); setResumeSessionId(null); setError(""); showLanding();
     }
@@ -823,19 +892,20 @@ export default function App() {
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }));
   }
 
-  const accountRequired = ["dashboard", "teacher", "quiz", "feedback", "results"].includes(view);
-  const accountAllowed = authUser && (view === "teacher" ? authUser.role === "teacher" : authUser.role === "student");
+  const accountRequired = ["dashboard", "teacher", "staff", "quiz", "feedback", "results"].includes(view);
+  const accountAllowed = authUser && (view === "teacher" ? authUser.role === "teacher" : view === "staff" ? authUser.role === "staff" : authUser.role === "student");
   const showAccountForm = view === "auth" || (accountRequired && !authLoading && !authUser);
 
   return (
     <div className="app-frame">
       <a className="skip-link" href="#main-content">Skip to main content</a>
-      <Header onRestart={view === "quiz" || view === "feedback" || view === "results" ? returnHome : null} onStaff={(view === "landing" || view === "dashboard") && authUser?.role !== "student" ? showTeacher : null} onDashboard={view === "landing" ? () => authUser?.role === "teacher" ? showTeacher() : showDashboard() : null} onSignIn={!authUser && view === "landing" ? showSignIn : null} onSignOut={authUser && (view === "dashboard" || view === "teacher") ? signOut : null} user={authUser && (view === "dashboard" || view === "teacher") ? authUser : null} mode={view === "staff" || view === "teacher" ? "staff" : view === "dashboard" ? "dashboard" : view === "landing" ? "student" : "flow"} compact={view !== "landing"} />
-      {authLoading && accountRequired && <main id="main-content" className="auth-loading">Opening your workspace…</main>}
+      <Header onRestart={view === "quiz" || view === "feedback" || view === "results" ? returnHome : null} onStaff={(view === "landing" || view === "dashboard") && authUser?.role !== "student" ? showTeacher : null} onDashboard={view === "landing" ? () => authUser?.role === "teacher" ? showTeacher() : showDashboard() : null} onSignIn={!authUser && view === "landing" ? showSignIn : null} onSignOut={authUser && (view === "dashboard" || view === "teacher" || view === "staff") ? signOut : null} user={authUser && (view === "dashboard" || view === "teacher") ? authUser : null} mode={view === "staff" || view === "teacher" ? "staff" : view === "dashboard" ? "dashboard" : view === "landing" ? "student" : "flow"} compact={view !== "landing"} />
+      {memoryDemo && <p className="memory-demo-banner" role="status">Local demo mode: accounts, assignments, and practice reset when the API restarts. Configure MongoDB to verify persistence.</p>}
+      {(authLoading || resumeLoading) && accountRequired && <main id="main-content" className="auth-loading">Opening your workspace…</main>}
       {showAccountForm && <AuthScreen initialRole={view === "teacher" ? "teacher" : "student"} onSuccess={signedIn} onHome={showLanding} />}
-      {view === "dashboard" && accountAllowed && <StudentDashboard key={authUser.userId} user={authUser} page={dashboardPage} onNavigate={showDashboard} savedSessions={savedSessions} savedSessionsLoading={savedSessionsLoading} onStart={start} onResume={resume} onDelete={deleteCheckIn} onAbout={showLanding} loading={busy || resumeLoading} error={error} notice={notice} aggregateConsent={aggregateConsent} onConsentChange={setAggregateConsent} />}
+      {view === "dashboard" && accountAllowed && <StudentDashboard key={authUser.userId} user={authUser} page={dashboardPage} onNavigate={showDashboard} savedSessions={savedSessions} savedSessionsLoading={savedSessionsLoading} savedSessionsError={savedSessionsError} onRetrySavedSessions={loadSavedSessions} onStart={start} onResume={resume} onDelete={deleteCheckIn} onAbout={showLanding} loading={busy || resumeLoading} error={error} notice={notice} aggregateConsent={aggregateConsent} onConsentChange={setAggregateConsent} />}
       {view === "landing" && <Landing onEnterDashboard={showDashboard} />}
-      {view === "staff" && <StaffReview onExit={showLanding} />}
+      {view === "staff" && accountAllowed && <StaffReview onExit={showLanding} onSignOut={signOut} />}
       {view === "teacher" && accountAllowed && <TeacherDashboard user={authUser} onStudent={showLanding} onSignOut={signOut} />}
       {view === "quiz" && accountAllowed && current && <Quiz current={current} index={index} total={total} phase={phase} selectionReason={selectionReason} onAnswer={answer} onSkip={skipQuestion} onReport={reportQuestion} loading={busy} error={error} onDelete={deleteCheckIn} sessionId={sessionId} />}
       {view === "feedback" && accountAllowed && <Feedback feedback={feedback} nextQuestion={pendingNext} results={results} onContinue={continueAfterFeedback} sessionId={sessionId} questionId={current?.id} onDelete={deleteCheckIn} />}
@@ -845,12 +915,12 @@ export default function App() {
           <a className="footer-brand" href="/" aria-label="EcoGyaan home"><img src="/icon-logo-hero.svg" alt="" /><span>EcoGyaan</span></a>
           <div className="footer-columns">
             <nav className="footer-column" aria-label="Explore"><h2>Explore</h2><button type="button" onClick={showDashboard}>Dashboard</button><button type="button" onClick={() => showLandingSection("how-it-works")}>How it works</button><button type="button" onClick={() => showLandingSection("features")}>Features</button><button type="button" onClick={() => showLandingSection("topics")}>Topics</button></nav>
-            <div className="footer-column"><h2>For campus</h2><button type="button" onClick={showTeacher}>Teacher dashboard</button><button type="button" onClick={() => { setView("staff"); window.scrollTo({ top: 0 }); }}>Staff review</button></div>
-            <div className="footer-column"><h2>Your assignment</h2><button type="button" onClick={() => showDashboard("assignments")}>Saved assignments</button><p>Sign in to continue your work.</p></div>
+            <div className="footer-column"><h2>For campus</h2><button type="button" onClick={showTeacher}>Teacher dashboard</button><button type="button" onClick={showStaff}>Staff review</button></div>
+            <div className="footer-column"><h2>Your work</h2><button type="button" onClick={() => showDashboard("assignments")}>Assignments and practice</button><p>Sign in to continue your work.</p></div>
           </div>
           <div className="footer-bottom">
             <div><h2>About</h2><p>EcoGyaan is a prototype for exploring environmental awareness across five everyday topics.</p></div>
-            <div><h2>Privacy</h2><p>Your assignments are linked to your account until you delete them. Campus trends include answers only when you opt in.</p></div>
+            <div><h2>Privacy</h2><p>Your practice sessions and assignments are linked to your account until you delete them. Campus trends include answers only when you opt in.</p></div>
             <div><h2>Project</h2><p>EcoGyaan · 2026</p></div>
           </div>
         </div>

@@ -4,8 +4,9 @@ import { requireRole } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { AssignmentCompletion } from "../models/AssignmentCompletion.js";
 import { AssignmentAttempt } from "../models/AssignmentAttempt.js";
-import { getPublishedAssignment, publishedAssignmentExists } from "../services/classroomRepository.js";
 import { answersRevealed, emptySummary, pastDue, recordIntegrityEvents, takeRateLimit } from "../services/assignmentIntegrity.js";
+import { getAssignment, getPublishedAssignment, publishedAssignmentExists } from "../services/classroomRepository.js";
+import { joinCampusClass, leaveCampusClass, listStudentClasses, studentHasClass } from "../services/classRepository.js";
 
 const router = Router();
 const memoryCompletions = new Map();
@@ -14,6 +15,25 @@ const memoryAttempts = new Map();
 router.use(requireRole("student"));
 
 const serverNow = () => new Date().toISOString();
+const canAccessPost = (userId, post) => !post.classId || studentHasClass(userId, post.classId);
+router.get("/classes", asyncHandler(async (req, res) => {
+  const classes = await listStudentClasses(req.user.userId);
+  res.set("Cache-Control", "no-store").json({ classes: classes.map(({ classId, name, createdAt }) => ({ classId, name, createdAt })) });
+}));
+
+router.post("/classes/join", asyncHandler(async (req, res) => {
+  const code = req.body?.joinCode;
+  if (typeof code !== "string" || !/^[a-fA-F0-9]{12}$/.test(code.trim())) return res.status(400).json({ error: "Enter a valid 12-character class code." });
+  const classroom = await joinCampusClass(req.user.userId, code);
+  if (!classroom) return res.status(404).json({ error: "Class code not found." });
+  res.status(200).json({ classroom: { classId: classroom.classId, name: classroom.name, createdAt: classroom.createdAt } });
+}));
+
+router.delete("/classes/:classId", asyncHandler(async (req, res) => {
+  if (!await leaveCampusClass(req.user.userId, req.params.classId)) return res.status(404).json({ error: "Class membership not found." });
+  res.status(204).end();
+}));
+
 const attemptKey = (userId, postId) => `${userId}:${postId}`;
 const timeLimit = (question) => question.timeLimitSeconds || 60;
 const deadlineFor = (question, now = Date.now()) => new Date(now + timeLimit(question) * 1000);
@@ -163,14 +183,19 @@ async function currentState(post, userId) {
 }
 
 router.get("/assignments/:postId", asyncHandler(async (req, res) => {
-  const post = await getPublishedAssignment(req.params.postId);
+  const post = await getAssignment(req.params.postId);
   if (!post) return res.status(404).json({ error: "Assignment not found." });
-  res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...await currentState(post, req.user.userId) });
+  if (!await canAccessPost(req.user.userId, post)) return res.status(404).json({ error: "Assignment not found." });
+  if (post.status !== "published" && !await loadAttempt(req.user.userId, post.postId) && !await loadCompletion(req.user.userId, post.postId)) {
+    return res.status(404).json({ error: "Assignment not found." });
+  }
+  res.set("Cache-Control", "no-store").json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...await currentState(post, req.user.userId) });
 }));
 
 router.post("/assignments/:postId/start", asyncHandler(async (req, res) => {
   const post = await getPublishedAssignment(req.params.postId);
   if (!post || !post.questions?.length) return res.status(404).json({ error: "Question assignment not found." });
+  if (!await canAccessPost(req.user.userId, post)) return res.status(404).json({ error: "Question assignment not found." });
   const existing = await currentState(post, req.user.userId);
   if (existing.results || existing.attempt) return res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...existing });
   if (pastDue(post.dueAt)) return res.status(403).json({ error: "This assignment is past its due date. New attempts cannot be started." });
@@ -184,8 +209,9 @@ router.post("/assignments/:postId/start", asyncHandler(async (req, res) => {
 }));
 
 router.post("/assignments/:postId/answer", asyncHandler(async (req, res) => {
-  const post = await getPublishedAssignment(req.params.postId);
+  const post = await getAssignment(req.params.postId);
   if (!post || !post.questions?.length) return res.status(404).json({ error: "Question assignment not found." });
+  if (!await canAccessPost(req.user.userId, post)) return res.status(404).json({ error: "Question assignment not found." });
   const attempt = await loadAttempt(req.user.userId, post.postId);
   if (!attempt) return res.status(409).json({ error: "Start the assignment before answering." });
   if (attempt.status === "complete") return res.json({ serverNow: serverNow(), assignment: assignmentMeta(post), ...await currentState(post, req.user.userId) });
@@ -253,14 +279,19 @@ router.get("/completions", asyncHandler(async (req, res) => {
   const records = mongoose.connection.readyState === 1
     ? await AssignmentCompletion.find({ userId: req.user.userId }).sort({ completedAt: -1 }).lean()
     : [...memorySubmissions.values()].filter((item) => item.userId === req.user.userId).sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt));
-  const postIds = mongoose.connection.readyState === 1
+  const candidatePostIds = mongoose.connection.readyState === 1
     ? records.map((item) => item.postId)
     : [...(memoryCompletions.get(req.user.userId) || [])];
+  const postIds = [];
+  for (const postId of candidatePostIds) {
+    const post = await getAssignment(postId);
+    if (post && await canAccessPost(req.user.userId, post)) postIds.push(postId);
+  }
   const results = [];
   for (const record of records) {
     if (!Array.isArray(record.answers) || !Number.isFinite(record.score)) continue;
-    const post = await getPublishedAssignment(record.postId);
-    if (!post?.questions?.length) continue;
+    const post = await getAssignment(record.postId);
+    if (!post?.questions?.length || !await canAccessPost(req.user.userId, post)) continue;
     const topicScores = {};
     for (const [index, question] of post.questions.entries()) {
       const topic = question.category;
@@ -269,9 +300,17 @@ router.get("/completions", asyncHandler(async (req, res) => {
       if (record.answers[index] === question.answer) group.score += 1;
     }
     for (const group of Object.values(topicScores)) group.percent = Math.round((group.score / group.total) * 100);
-    results.push({ postId: record.postId, completedAt: record.completedAt, score: record.score, total: record.total, topicScores });
+    results.push({ postId: record.postId, title: post.title, status: post.status, completedAt: record.completedAt, score: record.score, total: record.total, topicScores });
   }
-  res.json({ postIds, results });
+  const attempts = mongoose.connection.readyState === 1
+    ? await AssignmentAttempt.find({ userId: req.user.userId, status: "active" }).lean()
+    : [...memoryAttempts.values()].filter((item) => item.userId === req.user.userId && item.status === "active");
+  const activeAttempts = [];
+  for (const attempt of attempts) {
+    const post = await getAssignment(attempt.postId);
+    if (post?.status === "archived" && await canAccessPost(req.user.userId, post)) activeAttempts.push({ postId: post.postId, title: post.title, status: post.status, index: attempt.index, total: post.questions.length });
+  }
+  res.set("Cache-Control", "no-store").json({ postIds, results, activeAttempts });
 }));
 
 router.put("/completions/:postId", asyncHandler(async (req, res) => {
@@ -280,10 +319,9 @@ router.put("/completions/:postId", asyncHandler(async (req, res) => {
   if (typeof postId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(postId) || typeof completed !== "boolean") {
     return res.status(400).json({ error: "Provide a valid assignment and completion choice." });
   }
-  if (completed && !["sample-waste", "sample-water", "sample-ewaste"].includes(postId)) {
-    if (!await publishedAssignmentExists(postId)) return res.status(404).json({ error: "Assignment not found." });
-  }
-  const assignment = await getPublishedAssignment(postId);
+  if (completed && !await publishedAssignmentExists(postId)) return res.status(404).json({ error: "Assignment not found." });
+  const assignment = await getAssignment(postId);
+  if (!assignment || !await canAccessPost(req.user.userId, assignment)) return res.status(404).json({ error: "Assignment not found." });
   if (assignment?.questions?.length) return res.status(400).json({ error: "Submit answers to complete this assignment." });
   if (mongoose.connection.readyState === 1) {
     if (completed) await AssignmentCompletion.updateOne({ userId: req.user.userId, postId }, { $setOnInsert: { completedAt: new Date() } }, { upsert: true });

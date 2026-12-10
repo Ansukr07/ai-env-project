@@ -6,7 +6,7 @@ const topics = [["waste", "Waste & recycling"], ["water", "Water care"], ["energ
 const blankQuestion = () => ({ category: "waste", difficulty: 1, prompt: "", options: ["", "", "", ""], answer: 0, explanation: "", timeLimitSeconds: null });
 const blankDetails = () => ({ title: "", body: "", topic: "all", dueAt: "", defaultTimeLimitSeconds: 60, integrity: { mode: "secure_strict", requireFullscreen: true, blockCopyPaste: true, trackFocusLoss: true, autoSubmitOnMaxViolations: true, maxFocusLossWarnings: 3, revealAnswers: "after_submit" } });
 
-export default function AssignmentBuilder({ posts, savedQuestions = [], onPublish, onArchive, onLoadSubmissions, onLoadIntegrity }) {
+export default function AssignmentBuilder({ posts, classes = [], selectedClassId, onSelectClass, savedQuestions = [], onPublish, onArchive }) {
   const [details, setDetails] = useState(blankDetails);
   const [questions, setQuestions] = useState([]);
   const [manual, setManual] = useState(false);
@@ -64,6 +64,7 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
     setError(""); setNotice("");
     if (manual && (question.prompt.trim() || question.options.some((option) => option.trim()) || question.explanation.trim())) { setError("Add the question you are editing, or close the editor before reviewing."); return; }
     if (!details.title.trim() || !details.body.trim()) { setError("Add an assignment title and instructions before reviewing."); return; }
+    if (!selectedClassId) { setError("Create and select a class before publishing an assignment."); return; }
     if (!Number.isInteger(details.defaultTimeLimitSeconds) || details.defaultTimeLimitSeconds < 10 || details.defaultTimeLimitSeconds > 3600) { setError("Set a timer between 10 and 3600 seconds per question."); return; }
     if (!questions.length) { setError("Add at least one question before reviewing."); return; }
     setReviewing(true);
@@ -81,7 +82,7 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
   async function publish() {
     setBusy(true); setError("");
     try {
-      await onPublish({ ...details, questions, kind: "assignment" });
+      await onPublish({ ...details, questions, kind: "assignment", classId: selectedClassId });
       setDetails(blankDetails()); setQuestions([]); setQuestion(blankQuestion()); setReviewing(false); setManual(false);
       setNotice("Assignment published. Students can now answer its questions.");
     } catch (reason) { setError(reason.message); }
@@ -97,9 +98,10 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
         <div className="assignment-builder-details">
           <h3>Assignment details</h3>
           <div className="teacher-form assignment-details-form">
+            <label>Class<select value={selectedClassId ?? ""} onChange={(event) => onSelectClass(event.target.value)} required><option value="">Choose a class</option>{classes.map((item) => <option key={item.classId} value={item.classId}>{item.name}</option>)}</select></label>
             <label className="teacher-wide">Title<input value={details.title} onChange={(event) => editDetails("title", event.target.value)} maxLength={160} placeholder="e.g. Campus waste sorting" required /></label>
             <label>Topic<select value={details.topic} onChange={(event) => editDetails("topic", event.target.value)}><option value="all">All topics</option>{topics.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-            <label>Due date (optional)<input type="date" value={details.dueAt} onChange={(event) => editDetails("dueAt", event.target.value)} /></label>
+            <label>Target date (optional; submissions remain open)<input type="date" value={details.dueAt} onChange={(event) => editDetails("dueAt", event.target.value)} /></label>
             <label className="teacher-wide">Default timer per question (seconds)<input type="number" min={10} max={3600} value={details.defaultTimeLimitSeconds} onChange={(event) => editDetails("defaultTimeLimitSeconds", Number(event.target.value))} required /></label>
             <label className="teacher-wide">Instructions<textarea value={details.body} onChange={(event) => editDetails("body", event.target.value)} maxLength={3000} rows={3} placeholder="What should students do?" required /></label>
             <div className="teacher-wide teacher-integrity-fields">
@@ -122,7 +124,7 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
       <div className="assignment-draft"><div className="assignment-draft-heading"><div><h3>Questions in this draft</h3><p>{questions.length ? "Review the set before publishing." : "Imported and manually added questions will appear here."}</p></div></div>{questions.length > 0 && <ol className="assignment-draft-list">{questions.map((item, index) => <li key={index}><span>{index + 1}</span><div><strong>{item.prompt}</strong><small>{topics.find(([id]) => id === item.category)?.[1]} · Level {item.difficulty} · {item.timeLimitSeconds ?? details.defaultTimeLimitSeconds}s · Correct: {item.options[item.answer]}</small></div><button type="button" onClick={() => { setQuestions((current) => current.filter((_, at) => at !== index)); setReviewing(false); }} aria-label={`Remove question ${index + 1}`}><Trash2 size={16} /></button></li>)}</ol>}</div>
       <div className="assignment-publish-bar"><div><strong>{reviewing ? "Ready to publish" : "Draft assignment"}</strong><span>{details.title || "Add a title"} · {questions.length} question{questions.length === 1 ? "" : "s"}</span></div>{reviewing ? <div className="assignment-publish-actions"><button type="button" className="assignment-back-button" onClick={() => setReviewing(false)}>Keep editing</button><button type="button" className="dashboard-new" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Confirm & publish assignment"} <Check size={16} /></button></div> : <button type="button" className="dashboard-new" onClick={prepareReview}>Review assignment <ArrowRight size={16} /></button>}</div>
     </section>
-    <section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Published assignments</h2><p>Question assignments appear in the student dashboard. You always see answer keys for your own assignments.</p></div></div>{posts.length ? <div className="teacher-post-list">{posts.map((post) => <article key={post.postId}><div><span>{post.teacher} · {post.questions?.length || 0} questions · {post.submissionCount || 0} submissions · {post.integrity?.mode || "learning"}{post.dueAt ? ` · Due ${new Date(post.dueAt).toLocaleDateString()}` : ""}</span><h3>{post.title}</h3><p>{post.body}</p>{submissionPost === post.postId && <SubmissionList submissions={submissions} integrityRows={integrityRows} />}</div><div className="assignment-publish-actions"><button type="button" onClick={() => showSubmissions(post.postId)}><ClipboardList size={15} /> Submissions</button><button onClick={() => onArchive(post.postId)}><Trash2 size={15} /> Archive</button></div></article>)}</div> : <div className="teacher-empty">No assignments published yet.</div>}    </section>
+    <section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Published assignments</h2><p>Question assignments appear in the student dashboard.</p></div></div>{posts.length ? <div className="teacher-post-list">{posts.map((post) => <article key={post.postId}><div><span>{post.teacher} · {post.questions?.length || 0} questions · {post.submissionCount == null ? "Submission count unavailable in local demo" : `${post.submissionCount} submissions`}{post.dueAt ? ` · Target ${new Date(post.dueAt).toLocaleDateString()}` : ""}</span><h3>{post.title}</h3><p>{post.body}</p><small>{post.averageScorePercent == null ? `Average score appears after ${post.minimumAggregateSubmissions ?? 10} submissions.` : `Average score: ${post.averageScorePercent}% across ${post.submissionCount} submissions.`}</small></div><button onClick={() => onArchive(post.postId)}><Trash2 size={15} /> Archive</button></article>)}</div> : <div className="teacher-empty">No assignments published yet.</div>}</section>
   </>;
 }
 

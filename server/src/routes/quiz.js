@@ -13,8 +13,9 @@ import { misconceptionForAnswer } from "../services/distractorDiagnosis.js";
 import { teacherQuestionsForPractice } from "../services/teacherQuestionRepository.js";
 import { requireRole } from "../middleware/auth.js";
 import { loadAiInsight } from "../services/aiInsight.js";
+import { listStudentClasses } from "../services/classRepository.js";
 
-const practiceQuestions = async () => [...await approvedGeneratedQuestions(), ...await teacherQuestionsForPractice()];
+const practiceQuestions = async (userId) => [...await approvedGeneratedQuestions(), ...await teacherQuestionsForPractice((await listStudentClasses(userId)).map((item) => item.classId))];
 
 const router = Router();
 const buildResults = async (session) => {
@@ -38,7 +39,7 @@ async function replaceQuarantinedCurrentQuestion(session, questionId) {
   const selectedQuestion = session.phase === "baseline"
     ? pickInitialQuestion(usedIds, [...blocked])
     : session.phase === "learning"
-      ? (adaptiveSelection = chooseAdaptiveDecision(session.responses, usedIds, await practiceQuestions(), [...blocked]))?.question
+      ? (adaptiveSelection = chooseAdaptiveDecision(session.responses, usedIds, await practiceQuestions(session.ownerId), [...blocked]))?.question
       : session.phase === "post"
         ? pickPostAssessmentQuestion(usedIds, [...blocked], session.responses)
         : null;
@@ -151,7 +152,7 @@ router.post("/:sessionId/answer", asyncHandler(async (req, res) => {
   if (questionId !== expectedQuestionId || (!skipped && !Number.isInteger(selected))) {
     return res.status(400).json({ error: "That answer does not match the current question." });
   }
-  const generatedQuestions = session.phase === "learning" ? await practiceQuestions() : [];
+  const generatedQuestions = session.phase === "learning" ? await practiceQuestions(session.ownerId) : [];
   const selectedQuestion = session.questionSnapshots?.[questionId]
     || questionBank.find((item) => item.id === questionId)
     || generatedQuestions.find((item) => item.id === questionId);
@@ -172,7 +173,7 @@ router.post("/:sessionId/answer", asyncHandler(async (req, res) => {
   }
 
   const adaptiveSelection = nextPhase === "learning"
-    ? chooseAdaptiveDecision(session.responses, session.questionOrder, await practiceQuestions(), [...await quarantinedQuestionIds()])
+    ? chooseAdaptiveDecision(session.responses, session.questionOrder, await practiceQuestions(session.ownerId), [...await quarantinedQuestionIds()])
     : null;
   const nextSelectedQuestion = nextPhase === "baseline"
     ? pickInitialQuestion(session.questionOrder, [...await quarantinedQuestionIds()])

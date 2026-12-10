@@ -20,6 +20,6 @@ try {
 
   pnpm run build
   if ($LASTEXITCODE -ne 0) { throw "Frontend production build failed." }
-  Write-Output "All API, generator, and frontend checks passed."
+  Write-Output "All API, generator, and frontend checks passed. Persistence is not verified by this script; run the live smoke checks against MongoDB."
 }
 finally { Pop-Location }
