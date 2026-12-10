@@ -12,7 +12,10 @@ class Settings(BaseSettings):
     llm_provider: str = "groq"
     llm_model: str = "qwen/qwen3.8-27b"
     llm_temperature: float = Field(default=0.1, ge=0, le=1)
-    llm_max_tokens: int = Field(default=1400, ge=200, le=8000)
+    # Writing calls reserve this many output tokens. Validation calls use the
+    # smaller budget below so a short JSON answer does not reserve a full item.
+    llm_max_tokens: int = Field(default=900, ge=200, le=8000)
+    llm_validation_max_tokens: int = Field(default=160, ge=64, le=512)
     groq_api_key: str | None = None
     llm_api_key: str | None = None
     llm_base_url: str | None = "https://api.groq.com/openai/v1"

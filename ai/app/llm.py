@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+import time
 from typing import Any, TypeVar
 
-from openai import APIError, BadRequestError, OpenAI
+from openai import APIError, BadRequestError, OpenAI, RateLimitError
 from pydantic import BaseModel, ValidationError
 
 from .config import Settings
@@ -19,6 +21,59 @@ GROQ_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
 
 class LLMUnavailable(RuntimeError):
     pass
+
+
+# Groq's burst limit answers the next call with a short retry delay. Waiting
+# longer than this repeats a request the minute budget cannot serve.
+MAX_RATE_WAIT_SECONDS = 12.0
+_rate_lock = threading.Lock()
+_not_before = 0.0
+
+
+def retry_after_seconds(exc: BaseException) -> float:
+    """Read a provider retry hint. Unknown hints fall back to a short pause."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    raw = None
+    if headers is not None and hasattr(headers, "get"):
+        raw = headers.get("retry-after")
+        if raw is None:
+            raw = headers.get("Retry-After")
+    if raw is not None:
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            pass
+    message = str(exc)
+    seconds = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*s", message, re.IGNORECASE)
+    if seconds:
+        return float(seconds.group(1))
+    millis = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*ms", message, re.IGNORECASE)
+    if millis:
+        return float(millis.group(1)) / 1000.0
+    return 2.0
+
+
+def _pause_for_rate_limit() -> None:
+    with _rate_lock:
+        delay = _not_before - time.monotonic()
+    if delay > 0:
+        time.sleep(min(delay, MAX_RATE_WAIT_SECONDS))
+
+
+def _schedule_rate_limit(seconds: float) -> float:
+    global _not_before
+    bounded = min(max(0.0, seconds), MAX_RATE_WAIT_SECONDS)
+    with _rate_lock:
+        _not_before = max(_not_before, time.monotonic() + bounded)
+    return bounded
+
+
+def reset_rate_limit_gate() -> None:
+    """Test hook. Production calls share one gate for the process."""
+    global _not_before
+    with _rate_lock:
+        _not_before = 0.0
 
 
 def _content_to_text(content: Any) -> str:
@@ -94,7 +149,7 @@ class LLMClient:
                 api_key=self.settings.groq_api_key,
                 base_url=self.settings.llm_base_url or GROQ_OPENAI_BASE_URL,
                 timeout=45.0,
-                max_retries=1,
+                max_retries=0,
             )
         else:
             if not self.settings.llm_api_key:
@@ -103,9 +158,29 @@ class LLMClient:
                 api_key=self.settings.llm_api_key,
                 base_url=self.settings.llm_base_url or None,
                 timeout=45.0,
-                max_retries=1,
+                max_retries=0,
             )
         return self._client
+
+    def _request(self, kwargs: dict[str, Any]) -> str:
+        _pause_for_rate_limit()
+        try:
+            response = self._build_client().chat.completions.create(**kwargs)
+        except RateLimitError as exc:
+            wait = _schedule_rate_limit(retry_after_seconds(exc))
+            logger.warning(
+                "rate_limited model=%s wait_seconds=%.2f",
+                self.model_name,
+                wait,
+            )
+            time.sleep(wait)
+            try:
+                response = self._build_client().chat.completions.create(**kwargs)
+            except RateLimitError as again:
+                _schedule_rate_limit(retry_after_seconds(again))
+                logger.warning("rate_limited model=%s retry_exhausted=1", self.model_name)
+                raise LLMUnavailable("Model request failed: RateLimitError") from again
+        return _content_to_text(response.choices[0].message.content)
 
     def _create(
         self,
@@ -113,34 +188,50 @@ class LLMClient:
         *,
         temperature: float | None,
         json_mode: bool,
+        max_tokens: int | None,
     ) -> str:
         kwargs = {
             "model": self.settings.llm_model,
             "messages": messages,
             "temperature": self.settings.llm_temperature if temperature is None else temperature,
-            "max_tokens": self.settings.llm_max_tokens,
+            "max_tokens": self.settings.llm_max_tokens if max_tokens is None else max_tokens,
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
         try:
-            response = self._build_client().chat.completions.create(**kwargs)
+            return self._request(kwargs)
         except BadRequestError:
             if not json_mode:
                 raise
             kwargs.pop("response_format", None)
-            response = self._build_client().chat.completions.create(**kwargs)
+            return self._request(kwargs)
         except APIError as exc:
             raise LLMUnavailable(f"Model request failed: {type(exc).__name__}") from exc
-        return _content_to_text(response.choices[0].message.content)
 
-    def invoke_text(self, messages: list[dict[str, str]], temperature: float | None = None) -> str:
-        return self._create(messages, temperature=temperature, json_mode=False)
+    def invoke_text(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> str:
+        return self._create(messages, temperature=temperature, json_mode=False, max_tokens=max_tokens)
 
-    def invoke_json(self, messages: list[dict[str, str]], schema: type[T], temperature: float | None = None) -> T:
+    def invoke_json(
+        self,
+        messages: list[dict[str, str]],
+        schema: type[T],
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> T:
         last_error: Exception | None = None
         for attempt in range(2):
             try:
-                text = self._create(messages, temperature=temperature, json_mode=True)
+                text = self._create(
+                    messages,
+                    temperature=temperature,
+                    json_mode=True,
+                    max_tokens=max_tokens,
+                )
                 return schema.model_validate(extract_json(text))
             except (ValidationError, ValueError, json.JSONDecodeError) as exc:
                 last_error = exc
