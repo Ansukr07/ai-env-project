@@ -6,10 +6,19 @@ import ProctoredCamera from "./ProctoredCamera.jsx";
 import { useExamMedia } from "./useExamMedia.js";
 import { blockPageCapture, isCaptureKey, lockCaptureKeys, requestCloseOtherTabs, setExamSessionActive, subscribeSiteTabs } from "./examLock.js";
 
+export function CloseTabsNotice({ openCount }) {
+  const stillOpen = openCount > 0;
+  return <div className={`exam-close-tabs${stillOpen ? " is-waiting" : " is-clear"}`} role="status">
+    <h2>Close all other tabs</h2>
+    <p>Close every other browser tab. The test starts only after those tabs are closed.</p>
+    <p>{stillOpen ? `${openCount} other tab${openCount === 1 ? " is" : "s are"} still open.` : "Other tabs are closed."}</p>
+  </div>;
+}
+
 function ProctorGate({ otherTab, focusBlocked, mediaNeeded, faceBlocked = false, captureBlocked = false, warningCount, warningMax, onReturn }) {
-  const title = otherTab ? "Close the other exam tab" : faceBlocked ? "Camera covered" : captureBlocked ? "Screenshot blocked" : focusBlocked ? "You left the exam window" : mediaNeeded ? "Camera or microphone disconnected" : "Fullscreen is required";
+  const title = otherTab ? "Close all other tabs" : faceBlocked ? "Camera covered" : captureBlocked ? "Screenshot blocked" : focusBlocked ? "You left the exam window" : mediaNeeded ? "Camera or microphone disconnected" : "Fullscreen is required";
   const body = otherTab
-    ? "Another EcoGyaan tab is open. Close it and stay on this exam. This page cannot close tabs on other websites."
+    ? "Close every other browser tab. The test continues only after those tabs are closed."
     : faceBlocked
       ? `The camera cannot see a face. Uncover the lens and look at it. This is warning ${warningCount} of ${warningMax}.`
       : captureBlocked
@@ -305,7 +314,7 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
   async function start() {
     setBusy(true); setError("");
     try {
-      if (secure && peerTabs > 0) { setError("Close the other EcoGyaan tab before starting. This page cannot close tabs on other websites."); requestCloseOtherTabs(); return; }
+      if (secure && peerTabs > 0) { setError("Close all other tabs. The test starts only after they are closed."); requestCloseOtherTabs(); return; }
       if (secure && !media.ready) { setError("Turn on a working camera and microphone before starting this proctored exam."); return; }
       if (secure && presence === "not-visible") { setError("Uncover the camera and wait until your face is in view."); return; }
       if (secure && detectorReady && presence !== "present") { setError("Wait until one face is in the camera view, then start."); return; }
@@ -350,7 +359,8 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
       return;
     }
     if (peerTabs > 0) {
-      setError("Close the other EcoGyaan tab first.");
+      requestCloseOtherTabs();
+      setError("Close all other tabs. The test continues only after they are closed.");
       return;
     }
     if (secure && !media.ready && !(await media.enable())) return;
@@ -367,8 +377,12 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
     void flushIntegrity();
   }
 
-  useEffect(() => subscribeSiteTabs((state) => { setPeerTabs(state.peerCount); if (secure && attempt && !results && state.peerCount > 0) setOtherTab(true); }), [secure, attempt, results]);
-  useEffect(() => { setExamSessionActive(Boolean(secure && attempt && !results)); return () => setExamSessionActive(false); }, [secure, attempt, results]);
+  useEffect(() => subscribeSiteTabs((state) => {
+    setPeerTabs(state.peerCount);
+    if (state.peerCount > 0 && (secure && !results)) requestCloseOtherTabs();
+    if (secure && attempt && !results && state.peerCount > 0) setOtherTab(true);
+  }), [secure, attempt, results]);
+  useEffect(() => { setExamSessionActive(Boolean(secure && !results)); return () => setExamSessionActive(false); }, [secure, results]);
 
   const warningCount = summary?.warningCount || 0;
   const warningMax = integrity.maxFocusLossWarnings || 3;
@@ -383,7 +397,7 @@ export default function StudentQuestionAssignment({ postId, studentEmail, onClos
       <button type="button" className="assignment-session-back" onClick={() => { media.stop(); onClose(); }}><ArrowLeft size={17} /> Back to assignments</button>
       {loading && <div className="assignment-session-card"><p>Opening assignment…</p></div>}
       {error && <div className="teacher-message is-error" role="alert"><span>{error}</span><button type="button" onClick={() => reloadProgress()} disabled={busy}>Retry</button></div>}
-      {assignment && !attempt && !results && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{assignment.teacher} · {assignment.questionCount} questions</p><h1>{assignment.title}</h1><p>{assignment.body}</p><div className="assignment-session-rule"><Clock3 size={20} /><span>{secure ? "One exam timer covers every question. You can move between questions, change an answer, and mark one for review. Unanswered questions are skipped when you submit or when time runs out." : `${limits.length ? `${Math.min(...limits)}${Math.min(...limits) === Math.max(...limits) ? "" : `–${Math.max(...limits)}`} seconds per question. ` : ""}The timer starts when each question opens and continues if you leave this page. Unanswered questions count as skipped when time runs out.`}</span></div>{secure && <p className="assignment-integrity-note">Close every other browser tab, then start from this one. Other EcoGyaan tabs have to be closed before the exam opens. This page cannot close tabs on other websites. The exam stays fullscreen. Screenshot keys and screen sharing from this page are blocked, and leaving the window or covering the camera is recorded.{integrity.autoSubmitOnMaxViolations ? ` After ${warningMax} warnings the exam is submitted automatically.` : " Your teacher can review these signals."}</p>}{secure && peerTabs > 0 && <p className="teacher-message is-error" role="alert">Another EcoGyaan tab is open. Close it to start. <button type="button" onClick={requestCloseOtherTabs}>Ask that tab to close</button></p>}{secure && !attempt && camera}<button className="dashboard-new" onClick={start} disabled={busy || (secure && (!media.ready || peerTabs > 0 || presence === "not-visible" || (detectorReady && presence !== "present")))}>{busy ? "Starting…" : secure ? "Enter fullscreen and start" : "Start new assignment"}<ArrowRight size={17} /></button></section>}
+      {assignment && !attempt && !results && <section className="assignment-session-card assignment-session-intro"><p className="assignment-session-by">{assignment.teacher} · {assignment.questionCount} questions</p><h1>{assignment.title}</h1><p>{assignment.body}</p><div className="assignment-session-rule"><Clock3 size={20} /><span>{secure ? "One exam timer covers every question. You can move between questions, change an answer, and mark one for review. Unanswered questions are skipped when you submit or when time runs out." : `${limits.length ? `${Math.min(...limits)}${Math.min(...limits) === Math.max(...limits) ? "" : `–${Math.max(...limits)}`} seconds per question. ` : ""}The timer starts when each question opens and continues if you leave this page. Unanswered questions count as skipped when time runs out.`}</span></div>{secure && <CloseTabsNotice openCount={peerTabs} />}{secure && <p className="assignment-integrity-note">The test stays on this tab. Screenshot keys and screen sharing from this page are blocked, and leaving the window or covering the camera is recorded.{integrity.autoSubmitOnMaxViolations ? ` After ${warningMax} warnings the exam is submitted automatically.` : " Your teacher can review these signals."}</p>}{secure && !attempt && camera}<button className="dashboard-new" onClick={start} disabled={busy || (secure && (!media.ready || peerTabs > 0 || presence === "not-visible" || (detectorReady && presence !== "present")))}>{busy ? "Starting…" : secure ? (peerTabs > 0 ? "Close other tabs to start" : "Enter fullscreen and start") : "Start new assignment"}<ArrowRight size={17} /></button></section>}
       {assignment && attempt?.mode === "exam" && !results && <ExamDesk assignment={assignment} attempt={attempt} studentEmail={studentEmail} remaining={remaining} busy={busy || gate.current} blocked={proctorBlocked} otherTab={otherTab} focusBlocked={focusBlocked} mediaNeeded={secure && !media.ready} faceBlocked={faceBlocked} captureBlocked={captureBlocked} camera={camera} warningCount={warningCount} warningMax={warningMax} autoSubmit={integrity.autoSubmitOnMaxViolations} onSave={saveExam} onBlock={blockEvent} onAcknowledge={acknowledge} onReturn={returnToExam} />}
       {assignment && attempt && attempt.mode !== "exam" && <section className={`assignment-session-card assignment-session-question${secure ? " is-secure" : ""}`} aria-label={`Question ${attempt.index + 1} of ${attempt.total}`} onCopy={(event) => blockEvent(event, "copy_attempt")} onCut={(event) => blockEvent(event, "copy_attempt")} onPaste={(event) => blockEvent(event, "paste_attempt")} onContextMenu={(event) => blockEvent(event, "context_menu")}>
         {secure && integrity.watermark !== false && <div className="assignment-session-watermark" aria-hidden="true">{studentEmail || "Signed-in student"}</div>}
