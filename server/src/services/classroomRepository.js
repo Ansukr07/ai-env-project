@@ -15,6 +15,12 @@ export async function publishedAssignmentExists(postId) {
   return post?.kind === "assignment" && post.status === "published";
 }
 
+export async function getClassroomPostForOwner(postId, ownerId) {
+  if (connected()) return ClassroomPost.findOne({ postId, ownerId }).lean();
+  const post = memoryPosts.get(postId);
+  return post?.ownerId === ownerId ? post : null;
+}
+
 export async function getPublishedAssignment(postId) {
   if (connected()) return ClassroomPost.findOne({ postId, kind: "assignment", status: "published" }).lean();
   const post = memoryPosts.get(postId);

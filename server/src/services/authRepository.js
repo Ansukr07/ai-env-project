@@ -21,6 +21,11 @@ export async function createUser({ name, email, role, password }) {
   return safeUser(user);
 }
 
+export async function userByEmail(email) {
+  const user = connected() ? await User.findOne({ email }).lean() : users.get(email);
+  return user ? safeUser(user) : null;
+}
+
 export async function authenticateUser(email, password) {
   const user = connected() ? await User.findOne({ email }).lean() : users.get(email);
   if (!user) return null;
@@ -45,6 +50,18 @@ export async function userForToken(token) {
   if (!session || new Date(session.expiresAt) <= new Date()) return null;
   const user = connected() ? await User.findOne({ userId: session.userId }).lean() : [...users.values()].find((item) => item.userId === session.userId);
   return user ? safeUser(user) : null;
+}
+
+export async function usersByIds(userIds) {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (!ids.length) return new Map();
+  if (connected()) {
+    const found = await User.find({ userId: { $in: ids } }).lean();
+    return new Map(found.map((user) => [user.userId, safeUser(user)]));
+  }
+  const map = new Map();
+  for (const user of users.values()) if (ids.includes(user.userId)) map.set(user.userId, safeUser(user));
+  return map;
 }
 
 export async function deleteAuthSession(token) {

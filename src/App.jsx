@@ -27,6 +27,8 @@ import StaffReview from "./StaffReview.jsx";
 import TeacherDashboard from "./TeacherDashboard.jsx";
 import StudentQuestionAssignment from "./StudentQuestionAssignment.jsx";
 import AuthScreen from "./AuthScreen.jsx";
+import { api, clearSessionShortcuts, forgetSavedSessionId, pruneSessionShortcuts, readActiveSessionId, saveActiveSessionId, setUnauthorizedHandler } from "./api.js";
+import { useFreshData } from "./useFreshData.js";
 const ResultsAnalysis = lazy(() => import("./StudentCharts.jsx").then((module) => ({ default: module.ResultsAnalysis })));
 const DashboardTopicChart = lazy(() => import("./StudentCharts.jsx").then((module) => ({ default: module.DashboardTopicChart })));
 
@@ -48,47 +50,6 @@ const featureCards = [
   { title: "Saved assignments", description: "Return to an unfinished assignment or revisit results from your account.", group: "Results", Icon: RotateCcw },
   { title: "Your choice to share", description: "Choose whether your answers may contribute to de-identified campus trends.", group: "Privacy", Icon: LockKeyhole },
 ];
-const ACTIVE_SESSION_KEY = "campus-field-notes-active-session";
-const SAVED_SESSION_IDS_KEY = "campus-field-notes-saved-sessions";
-function readActiveSessionId() {
-  try { return window.localStorage.getItem(ACTIVE_SESSION_KEY); } catch { return null; }
-}
-function readSavedSessionIds() {
-  try {
-    const ids = JSON.parse(window.localStorage.getItem(SAVED_SESSION_IDS_KEY) || "[]");
-    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
-  } catch { return []; }
-}
-function saveActiveSessionId(sessionId) {
-  try {
-    window.localStorage.setItem(ACTIVE_SESSION_KEY, sessionId);
-    const ids = readSavedSessionIds();
-    if (!ids.includes(sessionId)) window.localStorage.setItem(SAVED_SESSION_IDS_KEY, JSON.stringify([...ids, sessionId]));
-  } catch { /* Session recovery is optional when browser storage is unavailable. */ }
-}
-function clearActiveSessionId() {
-  try { window.localStorage.removeItem(ACTIVE_SESSION_KEY); } catch { /* The server session remains valid even when browser storage is unavailable. */ }
-}
-function forgetSavedSessionId(sessionId) {
-  try { window.localStorage.setItem(SAVED_SESSION_IDS_KEY, JSON.stringify(readSavedSessionIds().filter((id) => id !== sessionId))); } catch { /* The server deletion remains authoritative when browser storage is unavailable. */ }
-  if (readActiveSessionId() === sessionId) clearActiveSessionId();
-}
-
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...options.headers },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(body.error || body.detail || "We couldn’t reach the assessment service.");
-    error.status = response.status;
-    error.payload = body;
-    throw error;
-  }
-  return body;
-}
-
 function Brand() {
   return (
     <a className="brand" href="/" aria-label="EcoGyaan home">
@@ -147,6 +108,18 @@ const dashboardTopics = [
   { id: "plastics", label: "Single-use plastics", summary: "Reducing disposable items and choosing alternatives." },
 ];
 
+const demoProctoredAssignment = {
+  postId: "demo-proctored-exam",
+  kind: "assignment",
+  title: "Proctored campus awareness exam",
+  body: "A short demo exam. It opens in fullscreen. Leaving the window, exiting fullscreen, or copying a question is recorded. After 3 warnings the exam is submitted.",
+  topic: "all",
+  teacher: "Demo Teacher",
+  questionCount: 5,
+  hasQuestions: true,
+  proctored: true,
+  demo: true,
+};
 const sampleAssignments = [
   { postId: "sample-waste", title: "Follow an item after use", body: "Choose one common item and map what you think happens after it leaves your hands. Note one question you would ask your campus facilities team.", topic: "waste", teacher: "Example activity", sample: true },
   { postId: "sample-water", title: "Observe a water habit", body: "Notice one everyday use of water for a day. Write down a small change you could try and what information you would need to judge it.", topic: "water", teacher: "Example activity", sample: true },
@@ -190,39 +163,51 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
   const [doneAssignments, setDoneAssignments] = useState([]);
   const [completedTopicResults, setCompletedTopicResults] = useState([]);
   const [completionError, setCompletionError] = useState("");
+  const [classroomRecovered, setClassroomRecovered] = useState(false);
+  const [savingCompletion, setSavingCompletion] = useState(false);
+  const classroomFailed = useRef(false);
+  async function loadClassroom({ signal } = {}) {
+    try {
+      const response = await api("/api/classroom", { signal });
+      setClassroomPosts(response.posts ?? []);
+      setClassroomError("");
+      if (classroomFailed.current) setClassroomRecovered(true);
+      classroomFailed.current = false;
+    } catch (reason) {
+      if (reason.name === "AbortError") return;
+      classroomFailed.current = true;
+      setClassroomRecovered(false);
+      setClassroomError(reason.message);
+    } finally { setClassroomLoading(false); }
+  }
+  async function refreshCompletions({ signal } = {}) {
+    try {
+      const response = await api("/api/student/completions", { signal });
+      setDoneAssignments(response.postIds ?? []);
+      setCompletedTopicResults(response.results ?? []);
+      setCompletionError("");
+    } catch (reason) {
+      if (reason.name !== "AbortError") setCompletionError(reason.message);
+    }
+  }
+  useFreshData(({ signal }) => Promise.all([loadClassroom({ signal }), refreshCompletions({ signal })]), { enabled: !activeAssignmentId, busy: savingCompletion });
   useEffect(() => {
     const syncAssignmentRoute = () => setActiveAssignmentId(window.location.pathname.match(/^\/dashboard\/assignments\/([^/]+)$/)?.[1] ?? null);
     window.addEventListener("popstate", syncAssignmentRoute);
     return () => window.removeEventListener("popstate", syncAssignmentRoute);
   }, []);
   useEffect(() => { if (page !== "assignments") setActiveAssignmentId(null); }, [page]);
-  useEffect(() => {
-    let active = true;
-    api("/api/classroom").then((response) => { if (active) { setClassroomPosts(response.posts ?? []); setClassroomError(""); } }).catch((reason) => { if (active) setClassroomError(reason.message); }).finally(() => { if (active) setClassroomLoading(false); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    let active = true;
-    api("/api/student/completions").then((response) => { if (active) { setDoneAssignments(response.postIds ?? []); setCompletedTopicResults(response.results ?? []); setCompletionError(""); } }).catch((reason) => { if (active) setCompletionError(reason.message); });
-    return () => { active = false; };
-  }, [user.userId]);
-  async function refreshCompletions() {
-    try {
-      const response = await api("/api/student/completions");
-      setDoneAssignments(response.postIds ?? []);
-      setCompletedTopicResults(response.results ?? []);
-      setCompletionError("");
-    } catch (reason) { setCompletionError(reason.message); }
-  }
+  useEffect(() => { void loadClassroom(); void refreshCompletions(); }, [page, user.userId]);
   async function toggleAssignment(postId) {
     const completed = !doneAssignments.includes(postId);
+    setSavingCompletion(true);
     setDoneAssignments((current) => completed ? [...current, postId] : current.filter((id) => id !== postId));
     setCompletionError("");
-    try { await api(`/api/student/completions/${encodeURIComponent(postId)}`, { method: "PUT", body: JSON.stringify({ completed }) }); }
+    try { await api(`/api/student/completions/${encodeURIComponent(postId)}`, { method: "PUT", body: { completed } }); }
     catch (reason) {
       setDoneAssignments((current) => completed ? current.filter((id) => id !== postId) : [...current, postId]);
       setCompletionError(reason.message);
-    }
+    } finally { setSavingCompletion(false); }
   }
   function openAssignment(postId) {
     window.history.pushState({}, "", `/dashboard/assignments/${encodeURIComponent(postId)}`);
@@ -233,21 +218,32 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
     window.history.pushState({}, "", "/dashboard/assignments");
     setActiveAssignmentId(null);
     window.scrollTo({ top: 0 });
+    void loadClassroom();
+    void refreshCompletions();
   }
   const publishedAssignments = classroomPosts.filter((post) => post.kind === "assignment");
-  const assignments = publishedAssignments.length ? publishedAssignments : sampleAssignments;
+  const demoFromServer = publishedAssignments.find((post) => post.postId === demoProctoredAssignment.postId);
+  const demoAssignment = { ...demoProctoredAssignment, ...demoFromServer, demo: true, proctored: true, hasQuestions: true };
+  const otherAssignments = publishedAssignments.filter((post) => post.postId !== demoProctoredAssignment.postId);
+  const assignments = [demoAssignment, ...otherAssignments, ...(otherAssignments.length ? [] : sampleAssignments)];
   const announcements = classroomPosts.filter((post) => post.kind === "announcement");
   const teacherResources = classroomPosts.filter((post) => post.kind === "resource" && post.url);
   const completed = savedSessions.filter((session) => session.phase === "complete" && session.results);
   const inProgress = savedSessions.filter((session) => session.phase !== "complete" && session.phase !== "unavailable");
   const latestResult = completed[0]?.results;
   const categoryScores = dashboardTopics.map((topic) => ({ ...topic, result: latestResult?.categories?.find((category) => category.id === topic.id) }));
-  const latestAssignmentResult = completedTopicResults[0];
-  const topicChartData = categoryScores.map(({ id, label, result }) => ({ id, label, before: latestResult ? result?.baselineScore ?? null : null, after: latestResult ? result?.postScore ?? null : latestAssignmentResult?.topicScores?.[id]?.percent ?? demoTopicScores[id] }));
-  const hasTopicResults = Boolean(latestResult || latestAssignmentResult);
+  const latestAssignmentResult = completedTopicResults.find((item) => item.topicScores && Object.keys(item.topicScores).length);
+  const hasAssignmentScores = Boolean(latestAssignmentResult);
+  const useExampleChart = !latestResult && !hasAssignmentScores;
+  const topicChartData = categoryScores.map(({ id, label, result }) => ({
+    id,
+    label,
+    before: latestResult ? result?.baselineScore ?? null : null,
+    after: latestResult ? result?.postScore ?? null : hasAssignmentScores ? latestAssignmentResult.topicScores?.[id]?.percent ?? null : demoTopicScores[id],
+  }));
   const nextSession = inProgress[0];
   const currentProgress = nextSession ? Math.min(100, Math.round(((nextSession.index ?? 0) / (nextSession.total || 35)) * 100)) : 0;
-  if (page === "assignments" && activeAssignmentId) return <StudentQuestionAssignment postId={activeAssignmentId} onClose={closeAssignment} onSubmitted={(postId) => { setDoneAssignments((current) => current.includes(postId) ? current : [...current, postId]); void refreshCompletions(); }} />;
+  if (page === "assignments" && activeAssignmentId) return <StudentQuestionAssignment postId={activeAssignmentId} studentEmail={user.email} onClose={closeAssignment} onSubmitted={(postId) => { setDoneAssignments((current) => current.includes(postId) ? current : [...current, postId]); void refreshCompletions(); void loadClassroom(); }} />;
   return (
     <main id="main-content" tabIndex={-1} className="dashboard-shell">
       <aside className="dashboard-sidebar" aria-label="Student navigation">
@@ -265,26 +261,29 @@ function StudentDashboard({ user, page, onNavigate, savedSessions, savedSessions
           <div><span>Latest final score</span><strong>{latestResult?.scoreAfter == null ? "—" : `${latestResult.scoreAfter}%`}</strong><small>{latestResult ? "A short quiz signal, not a grade" : "Finish an assignment to see this"}</small></div>
           <div><span>Assignments</span><strong>{classroomLoading ? "—" : assignments.length}</strong><small>{publishedAssignments.length ? "Posted by teachers" : "Example activities to explore"}</small></div>
         </section>
-        <section className="dashboard-continue" aria-labelledby="continue-heading"><div><span className="dashboard-panel-icon"><BookOpen size={24} /></span><h2 id="continue-heading">{nextSession ? "Continue your assignment" : "A good place to start"}</h2><p>{nextSession ? `Question ${(nextSession.index ?? 0) + 1} of ${nextSession.total ?? 35} is waiting for you.` : "Explore five campus sustainability topics through a guided 35-question assignment."}</p>{nextSession && <div className="dashboard-progress" role="progressbar" aria-label="Current assignment progress" aria-valuenow={nextSession.index ?? 0} aria-valuemin={0} aria-valuemax={nextSession.total || 35}><span style={{ width: `${currentProgress}%` }} /></div>}<button onClick={() => nextSession ? onResume(nextSession.sessionId) : onStart(aggregateConsent)} disabled={loading}>{loading ? "Opening…" : nextSession ? "Continue learning" : "Start learning"}<ArrowRight size={17} /></button></div><img src="/icon-logo-hero.svg" alt="" /></section>
+        <section className="dashboard-continue" aria-labelledby="continue-heading"><div><span className="dashboard-panel-icon"><BookOpen size={24} /></span><h2 id="continue-heading">{nextSession ? "Continue your assignment" : "A good place to start"}</h2><p>{nextSession ? `Question ${(nextSession.index ?? 0) + 1} of ${nextSession.total ?? 35} is waiting for you.` : "Explore five campus sustainability topics through a guided 35-question assignment."}</p>{nextSession && <div className="dashboard-progress" role="progressbar" aria-label="Current assignment progress" aria-valuenow={nextSession.index ?? 0} aria-valuemin={0} aria-valuemax={nextSession.total || 35}><span style={{ width: `${currentProgress}%` }} /></div>}<button onClick={() => nextSession ? onResume(nextSession.sessionId) : onStart(aggregateConsent)} disabled={loading}>{loading ? "Opening…" : nextSession ? "Continue learning" : "Start learning"}<ArrowRight size={17} /></button><button type="button" onClick={() => { onNavigate("assignments"); openAssignment(demoProctoredAssignment.postId); }}>Take proctored demo exam <ArrowRight size={17} /></button></div><img src="/icon-logo-hero.svg" alt="" /></section>
         <label className="dashboard-consent"><input type="checkbox" checked={aggregateConsent} onChange={(event) => onConsentChange(event.target.checked)} /><span><strong>Optional campus trends:</strong> include this new assignment’s answers in de-identified group results. Your choice does not affect participation or personal results.</span></label>
         <div className="dashboard-overview-links">{dashboardNav.filter(({ page: navPage }) => navPage !== "overview").map(({ page: navPage, label, Icon }) => <button key={navPage} onClick={() => onNavigate(navPage)}><Icon size={19} /><span>{label}</span><ArrowRight size={15} /></button>)}</div>
         </>}
-        {page === "assignments" && <section className="dashboard-classroom-section" id="student-assignments" aria-labelledby="student-assignments-title">
-          <div className="dashboard-section-heading"><div><h2 id="student-assignments-title">Assignments</h2><p>{publishedAssignments.length ? "Activities posted by your teachers" : "Preview activities while you wait for teacher posts"}</p></div><ClipboardList size={21} /></div>
+        {page === "assignments" && <section className="dashboard-classroom-section" id="student-assignments" data-freshness="classroom" aria-labelledby="student-assignments-title">
+          <div className="dashboard-section-heading"><div><h2 id="student-assignments-title">Assignments</h2><p>{publishedAssignments.length ? "Question assignments are scored. Activities can be marked done." : "These labeled examples are not teacher-assigned."}</p></div><ClipboardList size={21} /></div>
           {classroomError && <p className="dashboard-classroom-error" role="alert">Teacher posts could not be loaded. {classroomError}</p>}
+          {classroomRecovered && !classroomError && <p className="saved-checkin-notice" role="status">Updated just now</p>}
           {completionError && <p className="dashboard-classroom-error" role="alert">Assignment progress could not be saved. {completionError}</p>}
           <div className="dashboard-assignment-grid">{assignments.map((assignment) => {
             const done = doneAssignments.includes(assignment.postId);
+            const isQuestion = Boolean(assignment.questionCount || assignment.hasQuestions);
             const topicLabel = dashboardTopics.find((topic) => topic.id === assignment.topic)?.label ?? "All topics";
-            return <article className="dashboard-assignment" key={assignment.postId}><div className="dashboard-assignment-top"><span className="dashboard-assignment-icon"><ClipboardList size={20} /></span><span className="dashboard-assignment-status">{assignment.sample ? "Example" : done ? "Done" : "Assigned"}</span></div><h3>{assignment.title}</h3><p className="dashboard-assignment-meta">{topicLabel}{assignment.dueAt ? ` · Due ${new Date(assignment.dueAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}</p><details><summary>View details</summary><p>{assignment.body}</p><small>{assignment.sample ? "Example activity · no teacher assigned this" : `Posted by ${assignment.teacher}`}</small></details><button className={done ? "is-done" : ""} onClick={() => assignment.questionCount ? openAssignment(assignment.postId) : toggleAssignment(assignment.postId)}>{assignment.questionCount ? <>{done ? "View results" : "Start assignment"} <ArrowRight size={15} /></> : done ? <><Check size={15} /> Mark as not done</> : <>Mark done <ArrowRight size={15} /></>}</button></article>;
+            const kindLabel = assignment.demo ? "Demo · Proctored exam" : assignment.sample ? "Example" : assignment.proctored ? "Proctored exam" : isQuestion ? "Question assignment" : "Activity";
+            return <article className="dashboard-assignment" key={assignment.postId}><div className="dashboard-assignment-top"><span className="dashboard-assignment-icon"><ClipboardList size={20} /></span><span className="dashboard-assignment-status">{kindLabel}{done ? " · Done" : ""}</span></div><h3>{assignment.title}</h3><p className="dashboard-assignment-meta">{topicLabel}{assignment.dueAt ? ` · Due ${new Date(assignment.dueAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""}</p><details><summary>View details</summary><p>{assignment.body}</p><small>{assignment.demo ? "Demo exam · fullscreen, one tab, warnings are recorded" : assignment.sample ? "Example activity · not assigned by a teacher" : `Posted by ${assignment.teacher}`}</small></details><button className={done ? "is-done" : ""} onClick={() => isQuestion ? openAssignment(assignment.postId) : toggleAssignment(assignment.postId)}>{isQuestion ? <>{done ? "View results" : "Open questions"} <ArrowRight size={15} /></> : done ? <><Check size={15} /> Mark as not done</> : <>Mark done <ArrowRight size={15} /></>}</button></article>;
           })}</div>
-          <p className="dashboard-classroom-foot">Question assignments are submitted and scored. Activity completion is saved to your account.</p>
+          <p className="dashboard-classroom-foot">{publishedAssignments.length ? "Question assignments are submitted and scored. Activity completion is saved to your account and is not a teacher grade." : "Example activities are for preview only. They are not assigned by a teacher."}</p>
         </section>}
         {page === "announcements" && <section className="dashboard-classroom-section" id="student-announcements" aria-labelledby="student-announcements-title"><div className="dashboard-section-heading"><div><h2 id="student-announcements-title">Teacher announcements</h2><p>Updates posted to your student space</p></div><Megaphone size={21} /></div>{announcements.length ? <div className="dashboard-announcement-list">{announcements.map((post) => <article key={post.postId}><span className="dashboard-announcement-icon"><Megaphone size={20} /></span><div><h3>{post.title}</h3><p className="dashboard-announcement-by">{post.teacher} · {new Date(post.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</p><p>{post.body}</p></div></article>)}</div> : <div className="dashboard-announcement-empty"><Megaphone size={24} /><div><strong>No teacher announcements yet</strong><p>New posts will appear here when a teacher publishes an update.</p></div></div>}</section>}
-        {page === "analysis" && <Suspense fallback={<div className="analysis-empty">Loading your graphs…</div>}><ResultsAnalysis sessions={completed} loading={savedSessionsLoading} topics={dashboardTopics} demoSessions={demoAnalysisSessions} /></Suspense>}
-        {page === "overview" && <section className="dashboard-chart-panel dashboard-overview-chart" aria-labelledby="dashboard-chart-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-chart-title">Your topic snapshot</h2><p>{latestResult ? "Latest practice assessment · before and after" : latestAssignmentResult ? "Latest teacher assignment · topic scores" : "Illustrative sample scores · complete an assignment to replace them"}</p></div><TrendingUp size={21} /></div>
-            <Suspense fallback={<div className="dashboard-chart-loading" aria-label="Loading topic chart" />}><DashboardTopicChart data={topicChartData} showComparison={Boolean(latestResult)} isDemo={!hasTopicResults} /></Suspense>
-            <p className="dashboard-chart-foot">{hasTopicResults ? "Scores reflect the questions in the selected assignment. Topics not covered by that assignment have no score." : "Example values for preview only. Your saved topic scores will replace them after you complete an assignment."}</p>
+        {page === "analysis" && <Suspense fallback={<div className="analysis-empty">Loading your graphs…</div>}><ResultsAnalysis sessions={completed} loading={savedSessionsLoading} topics={dashboardTopics} demoSessions={useExampleChart ? demoAnalysisSessions : []} /></Suspense>}
+        {page === "overview" && <section className="dashboard-chart-panel dashboard-overview-chart" aria-labelledby="dashboard-chart-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-chart-title">{useExampleChart ? "Example data" : "Your topic snapshot"}</h2><p>{latestResult ? "Latest practice assessment · before and after" : hasAssignmentScores ? "Latest teacher assignment · topic scores" : "Example data · not your scores"}</p></div><TrendingUp size={21} /></div>
+            <Suspense fallback={<div className="dashboard-chart-loading" aria-label="Loading topic chart" />}><DashboardTopicChart data={topicChartData} showComparison={Boolean(latestResult)} isDemo={useExampleChart} /></Suspense>
+            <p className="dashboard-chart-foot">{useExampleChart ? "Example data for preview only. It is hidden once you have a completed check-in or assignment topic scores." : "Scores reflect your own check-in or assignment. Topics without a score are left blank."}</p>
         </section>}
         {page === "assignments" && <><section className="dashboard-activity dashboard-checkins-page" id="student-checkins" aria-labelledby="dashboard-activity-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-activity-title">Personal practice assessment</h2><p>Return to your work or revisit results</p></div><button className="dashboard-new" onClick={() => onStart(aggregateConsent)} disabled={loading}>{loading ? "Starting…" : "Start practice"}<ArrowRight size={16} /></button></div>{savedSessionsLoading ? <p className="dashboard-activity-empty">Looking for saved assignments in your account…</p> : savedSessions.length ? <div className="dashboard-session-list">{savedSessions.map((saved) => <div className="dashboard-session" key={saved.sessionId}><span className="dashboard-session-icon">{saved.phase === "complete" ? <CheckCircle2 size={19} /> : <BookOpen size={19} />}</span><div><strong>{saved.phase === "complete" ? "Completed assignment" : saved.phase === "unavailable" ? "Assignment unavailable" : "Assignment in progress"}</strong><small>{saved.phase === "complete" ? `${saved.results?.scoreAfter ?? "—"}% final score · results ready` : saved.phase === "unavailable" ? "Try opening it again" : `${saved.index ?? 0} of ${saved.total ?? 35} questions reached`}</small></div><button onClick={() => onResume(saved.sessionId)} disabled={loading}>{saved.phase === "complete" ? "View" : "Open"}</button><DeleteCheckIn sessionId={saved.sessionId} onDelete={onDelete} /></div>)}</div> : <div className="dashboard-activity-empty"><BookOpen size={28} /><strong>No saved assignment yet</strong><p>Start the sustainability assignment to track your progress here.</p></div>}</section><label className="dashboard-consent"><input type="checkbox" checked={aggregateConsent} onChange={(event) => onConsentChange(event.target.checked)} /><span><strong>Optional campus trends:</strong> include this assignment’s answers in de-identified group results. Your choice does not affect participation or personal results.</span></label></>}
         {page === "topics" && <section className="dashboard-topics" id="student-topics" aria-labelledby="dashboard-topics-title"><div className="dashboard-section-heading"><div><h2 id="dashboard-topics-title">Explore the five topics</h2><p>Each topic appears in your starting point and final check.</p></div></div><div className="dashboard-topic-grid">{categoryScores.map(({ id, label, summary, result }) => <article key={id}><div><Leaf size={18} /><span>{result?.baselineMastery == null ? "Not assessed yet" : `${result.baselineMastery}% starting point`}</span></div><h3>{label}</h3><p>{summary}</p></article>)}</div></section>}
@@ -446,7 +445,7 @@ function Feedback({ feedback, nextQuestion, onContinue, results, sessionId, ques
   async function reportQuestion() {
     setReportBusy(true); setReportError("");
     try {
-      await api(`/api/quiz/${sessionId}/report`, { method: "POST", body: JSON.stringify({ questionId }) });
+      await api(`/api/quiz/${sessionId}/report`, { method: "POST", body: { questionId } });
       setReported(true);
     } catch (reason) { setReportError(reason.message); }
     finally { setReportBusy(false); }
@@ -605,11 +604,43 @@ export default function App() {
     return () => { window.removeEventListener("popstate", onHistoryChange); window.removeEventListener("hashchange", onHistoryChange); };
   }, []);
 
+  const meAt = useRef(0);
   useEffect(() => {
-    let active = true;
-    api("/api/auth/me").then((result) => { if (active) setAuthUser(result.user); }).catch(() => { if (active) setAuthUser(null); }).finally(() => { if (active) setAuthLoading(false); });
-    return () => { active = false; };
+    setUnauthorizedHandler(() => {
+      clearSessionShortcuts();
+      setAuthUser(null);
+      setSavedSessions([]);
+      setCurrent(null);
+      setPendingNext(null);
+      setFeedback(null);
+      setResults(null);
+      setSessionId(null);
+      setNotice("Your session ended. Sign in again to continue.");
+      if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
+      setView("auth");
+    });
+    return () => setUnauthorizedHandler(null);
   }, []);
+  useFreshData(async ({ signal }) => {
+    if (meAt.current && Date.now() - meAt.current < 30000) return;
+    try {
+      const result = await api("/api/auth/me", { signal });
+      meAt.current = Date.now();
+      setAuthUser(result.user ?? null);
+      if (!result.user) {
+        clearSessionShortcuts();
+        setSavedSessions([]);
+        setCurrent(null);
+        setSessionId(null);
+        setResults(null);
+      }
+    } catch (error) {
+      if (error.name === "AbortError" || signal.aborted) return;
+      if (error.status !== 401) setAuthUser(null);
+    } finally {
+      if (!signal.aborted) setAuthLoading(false);
+    }
+  }, { enabled: true, debounceMs: 500, focusDebounceMs: 30000 });
 
   useEffect(() => {
     if (authLoading || !authUser) return;
@@ -660,27 +691,36 @@ export default function App() {
     try { await api("/api/auth/signout", { method: "POST" }); }
     catch (reason) { setError(reason.message); return; }
     setAuthUser(null); setSavedSessions([]); setCurrent(null); setSessionId(null); setResults(null);
-    try { window.localStorage.removeItem(ACTIVE_SESSION_KEY); window.localStorage.removeItem(SAVED_SESSION_IDS_KEY); } catch { /* Browser storage may be unavailable. */ }
+    clearSessionShortcuts();
     showLanding();
   }
 
+  function applyMine(sessions) {
+    const list = sessions ?? [];
+    pruneSessionShortcuts(list.map((item) => item.sessionId));
+    setSavedSessions(list);
+    setSavedSessionsLoading(false);
+  }
+  const studentDashboard = !authLoading && authUser?.role === "student" && view === "dashboard";
+  const { reload: reloadMine } = useFreshData(async ({ signal }) => {
+    try {
+      const { sessions } = await api("/api/quiz/mine", { signal });
+      applyMine(sessions);
+    } catch (error) {
+      if (error.name === "AbortError" || signal.aborted) return;
+      setSavedSessionsLoading(false);
+    }
+  }, { enabled: studentDashboard });
   useEffect(() => {
     if (authLoading) return;
-    if (authUser?.role !== "student") { setSavedSessions([]); setSavedSessionsLoading(false); return; }
-    let active = true;
-    setSavedSessionsLoading(true);
-    api("/api/quiz/mine").then(({ sessions }) => {
-      if (!active) return;
-      setSavedSessions(sessions ?? []);
-      setSavedSessionsLoading(false);
-    }).catch(() => { if (active) setSavedSessionsLoading(false); });
-    return () => { active = false; };
-  }, [authLoading, authUser?.userId]);
+    if (authUser?.role !== "student") { setSavedSessions([]); setSavedSessionsLoading(false); }
+  }, [authLoading, authUser]);
+  useEffect(() => { if (studentDashboard) reloadMine(); }, [dashboardPage, studentDashboard, reloadMine]);
 
   async function start(consented = aggregateConsent) {
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await api("/api/quiz/start", { method: "POST", body: JSON.stringify({ aggregateConsent: consented }) });
+      const response = await api("/api/quiz/start", { method: "POST", body: { aggregateConsent: consented } });
       saveActiveSessionId(response.sessionId);
       setResumeSessionId(response.sessionId);
       setSessionId(response.sessionId); setCurrent(response.question); setIndex(response.index); setTotal(response.total); setPhase(response.phase);
@@ -722,7 +762,7 @@ export default function App() {
     if (!sessionId || !current) return;
     setBusy(true); setError("");
     try {
-      const response = await api(`/api/quiz/${sessionId}/answer`, { method: "POST", body: JSON.stringify({ questionId: current.id, ...(skip ? { skip: true } : { selected }), confidence, elapsedMs }) });
+      const response = await api(`/api/quiz/${sessionId}/answer`, { method: "POST", body: { questionId: current.id, ...(skip ? { skip: true } : { selected }), confidence, elapsedMs } });
       setPhase(response.phase);
       setSavedSessions((saved) => saved.map((item) => item.sessionId === sessionId ? { ...item, phase: response.phase, index: response.index ?? item.index, total: response.total ?? item.total, ...(response.results ? { results: response.results } : {}) } : item));
       setSelectionReason(response.selectionReason ?? null);
@@ -749,7 +789,7 @@ export default function App() {
 
   async function reportQuestion(questionId) {
     if (!sessionId) throw new Error("Start an assignment before reporting a question.");
-    await api(`/api/quiz/${sessionId}/report`, { method: "POST", body: JSON.stringify({ questionId }) });
+    await api(`/api/quiz/${sessionId}/report`, { method: "POST", body: { questionId } });
   }
 
   function continueAfterFeedback() {

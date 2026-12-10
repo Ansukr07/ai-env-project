@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { api } from "./api.js";
+import { useFreshData } from "./useFreshData.js";
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Download, ExternalLink, FileText, Leaf, LoaderCircle, LogOut, Plus, RefreshCw, ShieldCheck, Sparkles, X } from "lucide-react";
 
 const categories = [
@@ -17,13 +19,9 @@ function localDate(offsetDays = 0) {
 }
 
 async function request(path, key, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", "x-admin-key": key, ...options.headers },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || body.detail || "The staff service could not complete that action.");
-  return body;
+  let body = options.body;
+  if (typeof body === "string") body = JSON.parse(body);
+  return api(path, { method: options.method, body, adminKey: key, signal: options.signal, headers: options.headers });
 }
 
 function dateLabel(value) {
@@ -66,6 +64,7 @@ export default function StaffReview({ onExit }) {
   const [materialsNote, setMaterialsNote] = useState("");
 
   const pendingCount = pendingTotal;
+  useFreshData(() => refresh().catch((reason) => { if (reason.name !== "AbortError") setError(reason.message); }), { enabled: authorized, busy });
 
   async function refresh(activeKey = key, statusFilter = candidateStatus) {
     const [sourceResponse, candidateResponse, pendingResponse, reportResponse, auditResponse, metaResponse, classroomResponse] = await Promise.all([
@@ -214,7 +213,7 @@ export default function StaffReview({ onExit }) {
   async function downloadEvaluation() {
     setExportBusy(true); setAnalyticsError(""); setExportNotice("");
     try {
-      const response = await fetch("/api/admin/analytics/evaluation.csv", { headers: { "x-admin-key": key } });
+      const response = await fetch("/api/admin/analytics/evaluation.csv", { credentials: "same-origin", cache: "no-store", headers: { "x-admin-key": key } });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || "The evaluation export could not be downloaded.");

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, BookOpen, ShieldCheck } from "lucide-react";
+import { api } from "./api.js";
 
 export default function AuthScreen({ initialRole = "student", onSuccess, onHome }) {
   const [mode, setMode] = useState("signin");
@@ -13,9 +14,7 @@ export default function AuthScreen({ initialRole = "student", onSuccess, onHome 
   async function submit(event) {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/auth/${mode}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mode === "signup" ? { name, email, password, role } : { email, password }) });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not complete sign in.");
+      const body = await api(`/api/auth/${mode}`, { method: "POST", body: mode === "signup" ? { name, email, password, role } : { email, password } });
       onSuccess(body.user);
     } catch (reason) { setError(reason.message); }
     finally { setBusy(false); }

@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { ArrowRight, Check, FileUp, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Check, ClipboardList, FileUp, Plus, Trash2 } from "lucide-react";
 import { parseQuestionCsv, validQuestion } from "./questionCsv.js";
 
 const topics = [["waste", "Waste & recycling"], ["water", "Water care"], ["energy", "Energy use"], ["ewaste", "E-waste"], ["plastics", "Single-use plastics"]];
 const blankQuestion = () => ({ category: "waste", difficulty: 1, prompt: "", options: ["", "", "", ""], answer: 0, explanation: "", timeLimitSeconds: null });
-const blankDetails = () => ({ title: "", body: "", topic: "all", dueAt: "", defaultTimeLimitSeconds: 60 });
+const blankDetails = () => ({ title: "", body: "", topic: "all", dueAt: "", defaultTimeLimitSeconds: 60, integrity: { mode: "secure_strict", requireFullscreen: true, blockCopyPaste: true, trackFocusLoss: true, autoSubmitOnMaxViolations: true, maxFocusLossWarnings: 3, revealAnswers: "after_submit" } });
 
-export default function AssignmentBuilder({ posts, savedQuestions = [], onPublish, onArchive }) {
+export default function AssignmentBuilder({ posts, savedQuestions = [], onPublish, onArchive, onLoadSubmissions, onLoadIntegrity }) {
   const [details, setDetails] = useState(blankDetails);
   const [questions, setQuestions] = useState([]);
   const [manual, setManual] = useState(false);
@@ -15,8 +15,22 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [submissionPost, setSubmissionPost] = useState(null);
+  const [submissions, setSubmissions] = useState([]);
+  const [integrityRows, setIntegrityRows] = useState([]);
 
   function editDetails(key, value) { setDetails((current) => ({ ...current, [key]: value })); setReviewing(false); }
+  function editIntegrity(patch) {
+    setDetails((current) => {
+      const next = { ...current.integrity, ...patch };
+      if (patch.mode === "learning") { next.requireFullscreen = false; next.revealAnswers = current.integrity.revealAnswers === "after_due" ? "immediate" : current.integrity.revealAnswers; }
+      if (patch.mode && patch.mode !== "learning" && current.integrity.mode === "learning") { next.requireFullscreen = true; next.blockCopyPaste = true; next.trackFocusLoss = true; next.autoSubmitOnMaxViolations = patch.mode === "secure_strict"; next.revealAnswers = "after_submit"; }
+      if (patch.mode === "secure") next.autoSubmitOnMaxViolations = false;
+      if (patch.mode === "secure_strict") next.autoSubmitOnMaxViolations = true;
+      return { ...current, integrity: next };
+    });
+    setReviewing(false);
+  }
   async function importCsv(event) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -54,6 +68,16 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
     if (!questions.length) { setError("Add at least one question before reviewing."); return; }
     setReviewing(true);
   }
+  async function showSubmissions(postId) {
+    setError("");
+    if (!onLoadSubmissions || !onLoadIntegrity) return;
+    try {
+      const [submissionBody, integrityBody] = await Promise.all([onLoadSubmissions(postId), onLoadIntegrity(postId)]);
+      setSubmissionPost(postId);
+      setSubmissions(submissionBody.submissions ?? []);
+      setIntegrityRows(integrityBody.attempts ?? []);
+    } catch (reason) { setError(reason.message); }
+  }
   async function publish() {
     setBusy(true); setError("");
     try {
@@ -78,6 +102,11 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
             <label>Due date (optional)<input type="date" value={details.dueAt} onChange={(event) => editDetails("dueAt", event.target.value)} /></label>
             <label className="teacher-wide">Default timer per question (seconds)<input type="number" min={10} max={3600} value={details.defaultTimeLimitSeconds} onChange={(event) => editDetails("defaultTimeLimitSeconds", Number(event.target.value))} required /></label>
             <label className="teacher-wide">Instructions<textarea value={details.body} onChange={(event) => editDetails("body", event.target.value)} maxLength={3000} rows={3} placeholder="What should students do?" required /></label>
+            <div className="teacher-wide teacher-integrity-fields">
+              <label>Integrity mode<select value={details.integrity.mode} onChange={(event) => editIntegrity({ mode: event.target.value })}><option value="secure_strict">Proctored exam (default)</option><option value="secure">Proctored, warnings only</option><option value="learning">Learning, no proctoring</option></select></label>
+              <label>Reveal answers<select value={details.integrity.revealAnswers} onChange={(event) => editIntegrity({ revealAnswers: event.target.value })}><option value="immediate">Immediately</option><option value="after_submit">After submit</option><option value="after_due">After due date</option></select></label>
+              <label><input type="checkbox" checked={details.integrity.requireFullscreen} onChange={(event) => editIntegrity({ requireFullscreen: event.target.checked })} /> Ask for fullscreen</label>
+            </div>
           </div>
         </div>
         <div className="assignment-builder-import">
@@ -93,6 +122,15 @@ export default function AssignmentBuilder({ posts, savedQuestions = [], onPublis
       <div className="assignment-draft"><div className="assignment-draft-heading"><div><h3>Questions in this draft</h3><p>{questions.length ? "Review the set before publishing." : "Imported and manually added questions will appear here."}</p></div></div>{questions.length > 0 && <ol className="assignment-draft-list">{questions.map((item, index) => <li key={index}><span>{index + 1}</span><div><strong>{item.prompt}</strong><small>{topics.find(([id]) => id === item.category)?.[1]} · Level {item.difficulty} · {item.timeLimitSeconds ?? details.defaultTimeLimitSeconds}s · Correct: {item.options[item.answer]}</small></div><button type="button" onClick={() => { setQuestions((current) => current.filter((_, at) => at !== index)); setReviewing(false); }} aria-label={`Remove question ${index + 1}`}><Trash2 size={16} /></button></li>)}</ol>}</div>
       <div className="assignment-publish-bar"><div><strong>{reviewing ? "Ready to publish" : "Draft assignment"}</strong><span>{details.title || "Add a title"} · {questions.length} question{questions.length === 1 ? "" : "s"}</span></div>{reviewing ? <div className="assignment-publish-actions"><button type="button" className="assignment-back-button" onClick={() => setReviewing(false)}>Keep editing</button><button type="button" className="dashboard-new" onClick={publish} disabled={busy}>{busy ? "Publishing…" : "Confirm & publish assignment"} <Check size={16} /></button></div> : <button type="button" className="dashboard-new" onClick={prepareReview}>Review assignment <ArrowRight size={16} /></button>}</div>
     </section>
-    <section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Published assignments</h2><p>Question assignments appear in the student dashboard.</p></div></div>{posts.length ? <div className="teacher-post-list">{posts.map((post) => <article key={post.postId}><div><span>{post.teacher} · {post.questions?.length || 0} questions · {post.submissionCount || 0} submissions{post.dueAt ? ` · Due ${new Date(post.dueAt).toLocaleDateString()}` : ""}</span><h3>{post.title}</h3><p>{post.body}</p></div><button onClick={() => onArchive(post.postId)}><Trash2 size={15} /> Archive</button></article>)}</div> : <div className="teacher-empty">No assignments published yet.</div>}</section>
+    <section className="teacher-panel"><div className="dashboard-section-heading"><div><h2>Published assignments</h2><p>Question assignments appear in the student dashboard. You always see answer keys for your own assignments.</p></div></div>{posts.length ? <div className="teacher-post-list">{posts.map((post) => <article key={post.postId}><div><span>{post.teacher} · {post.questions?.length || 0} questions · {post.submissionCount || 0} submissions · {post.integrity?.mode || "learning"}{post.dueAt ? ` · Due ${new Date(post.dueAt).toLocaleDateString()}` : ""}</span><h3>{post.title}</h3><p>{post.body}</p>{submissionPost === post.postId && <SubmissionList submissions={submissions} integrityRows={integrityRows} />}</div><div className="assignment-publish-actions"><button type="button" onClick={() => showSubmissions(post.postId)}><ClipboardList size={15} /> Submissions</button><button onClick={() => onArchive(post.postId)}><Trash2 size={15} /> Archive</button></div></article>)}</div> : <div className="teacher-empty">No assignments published yet.</div>}    </section>
   </>;
+}
+
+function SubmissionList({ submissions, integrityRows }) {
+  const integrityByEmail = new Map(integrityRows.map((row) => [row.email, row]));
+  if (!submissions.length) return <p className="assignment-submission-detail">No scored submissions yet.</p>;
+  return <table className="assignment-submission-table"><thead><tr><th>Student</th><th>Email</th><th>Score</th><th>Completed</th><th>Integrity</th></tr></thead><tbody>{submissions.map((item) => {
+    const timeline = integrityByEmail.get(item.email);
+    return <tr key={`${item.email}-${item.completedAt}`}><td>{item.name}</td><td>{item.email}</td><td>{item.score} / {item.total}</td><td>{item.completedAt ? new Date(item.completedAt).toLocaleString() : "—"}</td><td>{item.integritySummary ? `${item.integritySummary.score} · ${item.integritySummary.warningCount || 0} notices` : "—"}{timeline?.events?.length ? <details className="assignment-submission-detail"><summary>Timeline</summary><ul>{timeline.events.slice(-12).map((event, index) => <li key={`${event.at}-${index}`}>{event.code} · {event.at}</li>)}</ul></details> : null}{item.items?.length ? <details className="assignment-submission-detail"><summary>Answer key</summary>{item.items.map((answer, index) => <p key={answer.questionId}>Q{index + 1}: selected {answer.selected ?? "none"} · correct {answer.correct} · {answer.explanation}</p>)}</details> : null}</td></tr>;
+  })}</tbody></table>;
 }

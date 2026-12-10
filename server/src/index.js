@@ -10,12 +10,14 @@ import { adminAiRouter, teacherAiRouter } from "./routes/aiGateway.js";
 import studentRouter from "./routes/student.js";
 import authRouter from "./routes/auth.js";
 import { optionalUser } from "./middleware/auth.js";
+import { noStore } from "./middleware/noStore.js";
 import { configuredRetentionDays } from "./services/sessionRetention.js";
 import { purgeExpiredSessions } from "./services/sessionRepository.js";
 import { runtimeReadiness } from "./services/runtimeReadiness.js";
 import { asyncHandler } from "./middleware/asyncHandler.js";
 import { randomUUID } from "node:crypto";
 import { createUser } from "./services/authRepository.js";
+import { seedDemoProctoredExam } from "./services/demoExam.js";
 import { User } from "./models/User.js";
 
 const app = express();
@@ -35,6 +37,7 @@ async function seedLocalDemoAccounts() {
     try { await createUser({ name, email: normalizedEmail, password, role }); }
     catch (error) { if (error.code !== 11000 && error.status !== 409) throw error; }
   }
+  await seedDemoProctoredExam();
 }
 
 app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(",") || true }));
@@ -46,6 +49,7 @@ app.use((req, res, next) => {
 const jsonParser = express.json({ limit: "256kb" });
 const materialParser = express.json({ limit: "14mb" });
 app.use((req, res, next) => (req.method === "POST" && req.path === "/api/teacher/materials" ? materialParser(req, res, next) : jsonParser(req, res, next)));
+app.use("/api", noStore);
 let mongoConnection;
 function connectMongo() {
   if (!process.env.MONGODB_URI || mongoose.connection.readyState === 1) return Promise.resolve();
