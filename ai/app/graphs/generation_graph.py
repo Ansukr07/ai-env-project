@@ -215,7 +215,7 @@ def build_generation_graph(
                     seed_questions=state.get("seed_questions") or [],
                 ),
                 QuestionDraft,
-                max_tokens=700,
+                max_tokens=450,
             )
             question = normalize_question_payload(
                 draft.model_dump(),
@@ -257,7 +257,7 @@ def build_generation_graph(
             return {"status": "rejected", "error": "No question to cache."}
         updates: dict = {
             "model": llm.model_name,
-            "prompt_version": "bloom-question-v5",
+            "prompt_version": "bloom-question-v6",
             "source_version": state.get("source_version"),
         }
         if not question.question_id:

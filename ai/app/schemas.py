@@ -283,7 +283,7 @@ class GeneratedQuestion(BaseModel):
     chunk_ids: list[str] = Field(min_length=1, max_length=8)
     supporting_quote: str = Field(min_length=10, max_length=1200)
     model: str | None = Field(default=None, max_length=120)
-    prompt_version: str = Field(default="bloom-question-v5", max_length=120)
+    prompt_version: str = Field(default="bloom-question-v6", max_length=120)
     source_version: str | None = Field(default=None, max_length=120)
 
     @field_validator("stem", "rationale", "supporting_quote")

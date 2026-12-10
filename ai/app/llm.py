@@ -17,6 +17,9 @@ logger = logging.getLogger("ecogyaan.ai.llm")
 T = TypeVar("T", bound=BaseModel)
 
 GROQ_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
+# A quiz has three writing calls. Waiting out a long provider pause makes the
+# other levels miss the same window, so only a short hint is worth a retry.
+MAX_RATE_WAIT_SECONDS = 4.0
 
 
 class LLMUnavailable(RuntimeError):
@@ -114,6 +117,23 @@ class LLMClient:
             )
         return self._client
 
+    def _rate_limit_delay(self, exc: RateLimitError) -> float | None:
+        raw = exc.response.headers.get("retry-after") if exc.response is not None else None
+        if raw is None:
+            message = str(exc)
+            match = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*(ms|s)?", message, re.IGNORECASE)
+            if match:
+                raw = float(match.group(1))
+                if (match.group(2) or "s").lower() == "ms":
+                    raw = raw / 1000.0
+        try:
+            delay = float(raw) if raw is not None else 1.0
+        except (TypeError, ValueError):
+            delay = 1.0
+        if delay > 8:
+            return None
+        return max(0.5, min(delay, MAX_RATE_WAIT_SECONDS))
+
     def _create(
         self,
         messages: list[dict[str, str]],
@@ -130,31 +150,38 @@ class LLMClient:
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
-        # A single quiz shares one provider quota across all Bloom levels and
-        # validators. Serialize calls and honor one bounded retry-after instead
-        # of letting parallel calls all consume the same burst allowance.
+        # Reasoning models spend the same minute budget on hidden analysis and
+        # can truncate the JSON. Ask for the answer itself; drop the flag if
+        # this provider does not accept it.
+        kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+        # A single quiz shares one provider quota across Bloom levels.
+        # Serialize calls and honor one short retry instead of stacking pauses.
         with self._request_lock:
-            for attempt in range(2):
+            response = None
+            rate_attempts = 0
+            shape_attempts = 0
+            while response is None and shape_attempts < 3 and rate_attempts < 2:
                 try:
                     response = self._build_client().chat.completions.create(**kwargs)
-                    break
                 except BadRequestError:
-                    if not json_mode:
-                        raise
-                    kwargs.pop("response_format", None)
-                    response = self._build_client().chat.completions.create(**kwargs)
-                    break
+                    shape_attempts += 1
+                    if "extra_body" in kwargs:
+                        kwargs.pop("extra_body", None)
+                        continue
+                    if "response_format" in kwargs:
+                        kwargs.pop("response_format", None)
+                        continue
+                    raise
                 except RateLimitError as exc:
-                    if attempt:
+                    rate_attempts += 1
+                    delay = None if rate_attempts > 1 else self._rate_limit_delay(exc)
+                    if delay is None:
                         raise LLMRateLimited("The model provider is temporarily rate limited.") from exc
-                    raw_delay = exc.response.headers.get("retry-after", "1") if exc.response else "1"
-                    try:
-                        delay = max(1.0, min(float(raw_delay), 15.0))
-                    except ValueError:
-                        delay = 1.0
                     time.sleep(delay)
                 except APIError as exc:
                     raise LLMUnavailable(f"Model request failed: {type(exc).__name__}") from exc
+            if response is None:
+                raise LLMUnavailable("The model rejected the request shape.")
         return _content_to_text(response.choices[0].message.content)
 
     def invoke_text(self, messages: list[dict[str, str]], temperature: float | None = None) -> str:
